@@ -39,6 +39,8 @@ You can add more DACs, ADCs, displays, or sensors to expand AMYboard's capabilit
 
    The AMYboard front panel has a sized cutout for this display, with four M2-sized nut/bolt holes that will easily attach through the bolt holes on the display as well.  We strongly recommend using spacers to make sure the screen glass doesn't press against the front panel, else it can crack (and die) when you tighten the nuts.
 
+ - **20x4 / 16x2 character LCDs with a PCF8574 I2C backpack** (e.g. the Freenove "I2C IIC LCD 2004") -- Use `amyboard.lcd()`. Most of these modules are 5V parts and AMYboard's I2C port is 3.3V, so read [Character LCDs](lcd.md) for safe wiring (usually a level shifter) before plugging one in. The `lcd_status` sketch shows the patch name, filter and last note on one.
+
  - [**Generic SH1107 128x128 OLED displays (I2C)**](https://www.amazon.com/HiLetgo-SH1107-128x128-Display-Module/dp/B0CFF17DGH/) -- Many available generic displays based on the SH1107 or SSD1327 will work out of the box on AMYboard.
    
 ```python

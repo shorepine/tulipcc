@@ -134,6 +134,7 @@ And all sound will come from the AMYboard.
  - **[Using Python](python.md)** -- Programming AMYboard with MicroPython
  - **[Control API (MIDI SysEx)](control_api.md)** -- Drive AMYboard from your own scripts: transfer files both ways, dump synth state, run Python, reboot, read errors
  - **[Accessories](accessories.md)** -- Compatible displays, encoders, and other I2C accessories
+ - **[Character LCDs](lcd.md)** -- Wiring and using a 20x4 / 16x2 I2C character LCD
  - **[Troubleshooting](troubleshooting.md)** -- Common issues and how to fix them
  - **[FAQ](faq.md)** -- Frequently asked questions from the AMYboard community
 
