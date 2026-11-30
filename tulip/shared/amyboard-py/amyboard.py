@@ -1246,6 +1246,7 @@ _ONBOARD_I2C_ADDRS = (0x48, 0x58)
 _KNOWN_I2C_ADDRS = {
     0x27: "I2C character LCD (PCF8574)",
     0x3C: "OLED display",
+    0x40: "PCM9211 audio interface (on-board)",
     0x3D: "OLED display",
     0x41: "M5Stack 8Encoder unit",
     0x48: "ADS1015 CV input ADC",
