@@ -538,6 +538,11 @@ def start_amy():
 # -- sketch.py support (top-level init + loop) --
 
 _sketch_seq = None  # Keep reference to prevent GC
+# midi.MIDI_CALLBACKS / midi.sysex_callback as they were just before the
+# running sketch was imported (None = no sketch has run yet). See
+# _reset_sketch_midi_callbacks().
+_pre_sketch_midi_callbacks = None
+_pre_sketch_sysex_callback = None
 
 # Cap on the traceback text we ship in a single 'X' sysex frame. One sysex
 # frame is reliably delivered over Web MIDI up to ~768 raw bytes (see
@@ -636,6 +641,10 @@ def run_sketch():
     tulip.stderr_write("run_sketch: knobs_text=%d bytes" % len(knobs_text))
     _apply_knobs_text(knobs_text)
 
+    # Drop the previous sketch's MIDI callbacks, then remember what is
+    # registered now (system callbacks) so the next run can do the same.
+    _reset_sketch_midi_callbacks()
+
     # Clear cached sketch module so we always load fresh from disk
     # (important after soft_reset which preserves sys.modules).
     if 'sketch' in sys.modules:
@@ -679,6 +688,30 @@ def run_sketch():
         _start_sketch_loop(sketch.loop)
 
     cd(tulip.root_dir() + "user")
+
+
+def _reset_sketch_midi_callbacks():
+    """Undo the previous sketch's midi.add_callback() / midi.sysex_callback.
+
+    Re-importing sketch.py doesn't remove the callbacks the old module
+    registered: they stay in midi.MIDI_CALLBACKS, bound to the old module's
+    globals, and keep firing next to the new sketch's -- one more copy per
+    restart. So before each import we snapshot the registered callbacks, and
+    on the next run remove anything added since (by the sketch, its loop(),
+    or the REPL while it ran) and restore the snapshot. Callbacks that were
+    registered before the first sketch ran -- the firmware's own, e.g.
+    midi.midi_event_cb on Tulip -- are in every snapshot and are kept.
+    """
+    global _pre_sketch_midi_callbacks, _pre_sketch_sysex_callback
+    if _pre_sketch_midi_callbacks is not None:
+        for fn in list(midi.MIDI_CALLBACKS):
+            if fn not in _pre_sketch_midi_callbacks:
+                midi.MIDI_CALLBACKS.discard(fn)
+        for fn in _pre_sketch_midi_callbacks:
+            midi.MIDI_CALLBACKS.add(fn)
+        midi.sysex_callback = _pre_sketch_sysex_callback
+    _pre_sketch_midi_callbacks = set(midi.MIDI_CALLBACKS)
+    _pre_sketch_sysex_callback = midi.sysex_callback
 
 
 def _start_sketch_loop(loop_fn):
