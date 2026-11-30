@@ -152,6 +152,11 @@ amyboard.display_refresh()
 amyboard.set_display_rotation(90)
 print(amyboard.display_rotation())   # -> 90
 
+# 20x4 / 16x2 character LCD on a PCF8574 I2C backpack (see lcd.md for wiring)
+lcd = amyboard.lcd()                 # auto-detects 0x27 / 0x3F
+lcd.line(0, "Hello")
+lcd.show()                           # sends only what changed
+
 # I2C
 i2c = amyboard.get_i2c()
 devices = i2c.scan()

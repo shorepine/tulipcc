@@ -851,6 +851,25 @@ def init_display(rotate=None):
     if display.available:
         display_startup()
 
+def lcd(addr=None, cols=20, rows=4, backlight=True):
+    """Return an I2CLCD for an HD44780 character LCD on a PCF8574 I2C backpack
+    (e.g. the Freenove 20x4 "I2C IIC LCD 2004"), plugged into the Qwiic/I2C
+    port. addr=None auto-detects 0x27 / 0x3F; pass addr= for a re-jumpered
+    module. Draw with line()/move_to()/putstr()/clear(), then call show(),
+    which sends only the characters that changed.
+
+    With no panel attached (and always on the web / VCV simulators) this
+    returns a virtual LCD that keeps the text but sends nothing -- check
+    lcd.available -- so a sketch written for the LCD still runs anywhere."""
+    from i2c_lcd import I2CLCD
+    if not (web() or _vcv()):
+        try:
+            return I2CLCD(get_i2c(), addr=addr, cols=cols, rows=rows,
+                          backlight=backlight)
+        except OSError as e:
+            print("amyboard.lcd: %s -- using a virtual LCD" % e)
+    return I2CLCD(None, cols=cols, rows=rows, backlight=backlight)
+
 def ads1015_raw(channel=0):
     import ads1115
     adc = ads1115.ADS1115(get_i2c())
@@ -1225,11 +1244,14 @@ _ONBOARD_I2C_ADDRS = (0x48, 0x58)
 # Names for the addresses we can identify without probing, so scan_i2c() can say
 # what a device is instead of just that something answered.
 _KNOWN_I2C_ADDRS = {
+    0x27: "I2C character LCD (PCF8574)",
     0x3C: "OLED display",
+    0x40: "PCM9211 audio interface (on-board)",
     0x3D: "OLED display",
     0x41: "M5Stack 8Encoder unit",
     0x48: "ADS1015 CV input ADC",
     0x58: "GP8413 CV output DAC",
+    0x3F: "I2C character LCD (PCF8574A)",
 }
 
 # Fixed per-device config. seesaw / button_pins / neopixel_pin only apply to the
