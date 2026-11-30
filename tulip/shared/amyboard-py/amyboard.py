@@ -1425,7 +1425,10 @@ def _detect_encoder_devices(exclude=()):
             continue
         if not _seesaw_present(addr):
             continue
-        t = _SEESAW_PRODUCT_IDS.get(_seesaw_product(addr))
+        product = _seesaw_product(addr)
+        if product in _NON_ENCODER_SEESAW_PRODUCTS:
+            continue  # a seesaw board, but not an encoder (e.g. a NeoSlider)
+        t = _SEESAW_PRODUCT_IDS.get(product)
         if t not in _ENCODER_PROFILES:
             # Unrecognized (or unreadable) product ID: guess from the address.
             t = None
@@ -1672,6 +1675,146 @@ def encoder(type=None, addr=None, invert=False, exclude=()):
     return Encoder(type=type, addr=addr, invert=invert, exclude=exclude)
 
 
+# ---------------------------------------------------------------------------
+# Adafruit NeoSlider (product 5295): a 75mm slide potentiometer with four
+# NeoPixels under it, on an ATtiny817 running seesaw firmware.  Default address
+# 0x30; four cuttable jumpers move it up to 0x3F.
+# ---------------------------------------------------------------------------
+_NEOSLIDER_PRODUCT = 5295
+_NEOSLIDER_ADDR = 0x30
+# Autodetect probes 0x30-0x3B only: 0x3C/0x3D are the OLED and 0x3E/0x3F the
+# PCF8574A character LCD, which a seesaw probe write would poke.  A slider
+# jumpered up there needs amyboard.slider(addr=...).
+_NEOSLIDER_ADDRS = tuple(range(0x30, 0x3C))
+_NEOSLIDER_POT_PIN = 18
+_NEOSLIDER_PIXEL_PIN = 14
+_NEOSLIDER_PIXELS = 4
+
+# Seesaw boards that are NOT encoders, by firmware product ID.  Encoder
+# autodetection skips them even when they sit in an encoder's address range
+# (a NeoSlider at 0x36-0x3B would otherwise be taken for a single encoder).
+_NON_ENCODER_SEESAW_PRODUCTS = {
+    _NEOSLIDER_PRODUCT: "Adafruit NeoSlider",
+}
+
+
+class Slider:
+    """An Adafruit NeoSlider. Get one with amyboard.slider().
+
+        s = amyboard.slider()
+        s.value()            # 0.0 .. 1.0
+        s.cc()               # 0 .. 127, handy for MIDI-style mappings
+        s.raw()              # 0 .. 1023 from the seesaw ADC, or None on a bus error
+        s.fill(0, 0, 40)     # all four NeoPixels, applied now
+        s.pixel(2, 255, 0, 0); s.show()
+
+    available is False when no slider was found (and on the web / VCV
+    simulators); every call then still works, value() returns the last good
+    reading (0.0 to start) and the pixel calls do nothing, so a sketch written
+    for the slider runs anywhere.  invert=True flips which end reads 1.0."""
+    leds = _NEOSLIDER_PIXELS
+
+    def __init__(self, addr=None, invert=False):
+        self.addr = addr
+        self.invert = invert
+        self._last = 0.0
+        if addr is not None:
+            init_neopixels(num=_NEOSLIDER_PIXELS, pin=_NEOSLIDER_PIXEL_PIN, seesaw_dev=addr)
+
+    @property
+    def available(self):
+        return self.addr is not None
+
+    def raw(self, delay=0.001):
+        """Raw 10-bit pot reading (0..1023), or None if it couldn't be read."""
+        if self.addr is None:
+            return None
+        try:
+            i2c = get_i2c()
+            # ADC_BASE, ADC_CHANNEL_OFFSET + pin; the ATtiny needs a moment
+            # to convert before the result can be read back.
+            i2c.writeto(self.addr, bytes([0x09, 0x07 + _NEOSLIDER_POT_PIN]))
+            time.sleep(delay)
+            hi, lo = i2c.readfrom(self.addr, 2)
+        except OSError:
+            return None
+        return ((hi << 8) | lo) & 0x3FF
+
+    def value(self):
+        """Slider position, 0.0 .. 1.0 (the last good reading on a bus error)."""
+        r = self.raw()
+        if r is not None:
+            v = r / 1023.0
+            self._last = 1.0 - v if self.invert else v
+        return self._last
+
+    def cc(self):
+        """Slider position as an int 0 .. 127."""
+        return int(self.value() * 127 + 0.5)
+
+    def pixel(self, index, r, g, b):
+        """Stage NeoPixel index (0..3) to (r, g, b); call show() to light it."""
+        if self.addr is not None and 0 <= index < _NEOSLIDER_PIXELS:
+            set_neopixel(index, r, g, b, seesaw_dev=self.addr)
+
+    def show(self):
+        """Latch staged pixel colours to the LEDs."""
+        if self.addr is not None:
+            show_neopixels(seesaw_dev=self.addr)
+
+    def fill(self, r, g, b):
+        """Set all four NeoPixels to (r, g, b) and show them."""
+        if self.addr is None or self.addr in _seesaw_missing:
+            return
+        try:
+            # NEOPIXEL_BASE, NEOPIXEL_BUF at offset 0, GRB per pixel
+            get_i2c().writeto(self.addr, bytes([0x0E, 0x04, 0, 0]) +
+                              bytes([g, r, b]) * _NEOSLIDER_PIXELS)
+        except OSError:
+            _seesaw_missing.add(self.addr)
+            return
+        self.show()
+
+
+def _find_neosliders():
+    """Addresses (ascending) of every NeoSlider in the autodetect range."""
+    if web() or _vcv():
+        return []
+    try:
+        present = set(get_i2c().scan())
+    except Exception:
+        return []
+    return [a for a in _NEOSLIDER_ADDRS
+            if a in present and _seesaw_present(a)
+            and _seesaw_product(a) == _NEOSLIDER_PRODUCT]
+
+
+def slider(addr=None, invert=False):
+    """Return a Slider for an Adafruit NeoSlider (product 5295) on the I2C port.
+
+    addr=None finds the first NeoSlider at 0x30-0x3B (identified by its seesaw
+    product ID, not just its address); pass addr= for a specific board, e.g.
+    one jumpered to 0x3C+ or a second slider.  If none is found this prints a
+    note and returns a Slider with available == False."""
+    if web() or _vcv():
+        return Slider(None, invert)
+    if addr is None:
+        found = _find_neosliders()
+        if found:
+            addr = found[0]
+    else:
+        try:
+            if addr not in get_i2c().scan():
+                addr = None
+        except Exception:
+            addr = None
+    if addr is None:
+        print("amyboard.slider: no NeoSlider found")
+        return Slider(None, invert)
+    _seesaw_missing.discard(addr)
+    return Slider(addr, invert)
+
+
 def scan_i2c(verbose=True):
     """Report every device on the I2C bus and how autodetection reads it.
 
@@ -1703,7 +1846,7 @@ def scan_i2c(verbose=True):
         if addr in _ONBOARD_I2C_ADDRS:
             desc = (desc or "on-board device") + " (on-board, not probed)"
         else:
-            candidate = False
+            candidate = addr in _NEOSLIDER_ADDRS
             for _name, addrs in _SEESAW_ADDR_RANGES:
                 if addr in addrs:
                     candidate = True
@@ -1712,6 +1855,8 @@ def scan_i2c(verbose=True):
                 product = _seesaw_product(addr)
                 desc = "seesaw board, firmware product %s" % (
                     product if product else "unknown")
+                if product in _NON_ENCODER_SEESAW_PRODUCTS:
+                    desc += " (%s)" % _NON_ENCODER_SEESAW_PRODUCTS[product]
         if not desc:
             desc = "unidentified device"
         rows.append((addr, t, desc))

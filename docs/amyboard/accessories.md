@@ -260,6 +260,23 @@ for ch in range(8):
     amy.send(osc=ch, amp=m58angle.get(ch))
 ```
 
+ - [**Adafruit NeoSlider I2C QT Slide Potentiometer with 4 NeoPixels**](https://www.adafruit.com/product/5295) -- A 75mm slide potentiometer with four NeoPixels under it, running seesaw firmware. It runs at 3.3V, so it plugs straight into the front port with a Grove-to-STEMMA-QT cable. Use `amyboard.slider()`, which finds it at its default address 0x30 (or anywhere up to 0x3B) by its seesaw product ID. A board jumpered to 0x3C-0x3F, or a second slider, needs `addr=`. NeoSliders are never mistaken for rotary encoders by `amyboard.encoder()`.
+
+```python
+import amyboard, amy
+
+s = amyboard.slider()        # s.available is False if none was found
+s.value()                    # 0.0 .. 1.0   (amyboard.slider(invert=True) flips it)
+s.cc()                       # 0 .. 127
+s.fill(0, 0, 40)             # all four NeoPixels, applied now
+s.pixel(0, 255, 0, 0); s.show()
+
+# In a sketch: the slider sweeps channel 1's filter cutoff, 100 Hz .. 6.4 kHz
+def loop(tick):
+    if tick % (amyboard.TICKS_PER_STEP * 4) == 0:   # every 8th note
+        amy.send(synth=1, osc=0, filter_freq=100 * 64 ** s.value())
+```
+
  - ![M5Stack I2C Joystick](img/accessory_m5_joystick.jpg)  
    [**M5Stack I2C Joystick**](https://shop.m5stack.com/products/i2c-joystick-unit-v1-1-mega8a) -- Two-axis analog stick with a push-button.
 
