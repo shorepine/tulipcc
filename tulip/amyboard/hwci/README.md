@@ -269,3 +269,9 @@ tulipcc's `tools/amyboard_loadsweep/measure.py` all cooperate on the same file.
 A colliding run waits (up to 15 min) instead of flashing over the other's
 capture or bleeding audio into the shared card. `--no-bench-lock` skips it for
 local bring-up on a bench nothing else shares.
+
+In CI the lock is held by the workflow step, not the harnesses: "HW CI" runs
+`hwci.py` then `tulip_hwci.py` inside one `flock` (passing `--no-bench-lock`), so
+the bench stays locked *between* the two boards too. Per-process locks left a
+~1 s gap there, and an amy job grabbing it would flash LoadTestChord (a held
+chord) into the Tulip recording.
