@@ -15,7 +15,8 @@ name: HW CI (AMYboard + Tulip)
 #
 # Both boards' analog outs are summed into the ONE capture card, so the two tests
 # MUST run sequentially in this single job: AMYboard first (it ends silent), then
-# Tulip (which resets to silence too) — never concurrently.
+# Tulip (which resets to silence too) — never concurrently, and both inside ONE
+# hold of /tmp/amyboard-bench.lock so shorepine/amy's bench can't slip between.
 #
 # Chains off "AMYboard PR preview" via workflow_run: that workflow builds both
 # firmwares, so by the time this runs they're ready (AMYboard on Vercel, Tulip as
@@ -180,28 +181,24 @@ jobs:
       # card id, so a reboot that re-orders ttyUSB/ttyACM/card indices can't make
       # us flash or record the wrong device.
 
-      - name: AMYboard — flash + drive + record + compare
-        id: amy
-        continue-on-error: true   # always run the Tulip test too; gate at the end
-        working-directory: hwci
-        run: |
-          set -o pipefail
-          # $FW_ARG is `--pr <N>` (Tulip) or `--url <amyboard-amypr-N…/…AMYBOARD.bin>`
-          # (AMY) — set by "Resolve run params". Unquoted so it splits into 2 args.
-          ~/hwci-venv/bin/python hwci.py $FW_ARG \
-            --port /dev/amyboard-dongle \
-            --cdc-port /dev/amyboard-cdc \
-            --audio-device hw:CARD=Device,DEV=0 \
-            2>&1 | tee hwci-run.log
-
-      - name: Tulip — flash + drive REPL + record + compare
-        id: tulip
-        continue-on-error: true
+      # ONE step for both boards so the bench lock is held across the pair.
+      # Each harness takes /tmp/amyboard-bench.lock itself, but only for its own
+      # process: with separate steps the lock was free for the ~1s between the
+      # AMYboard and Tulip runs, and shorepine/amy's HW CI (a separate runner on
+      # this Pi, polling the same lock every 5s) could grab it there, flash its
+      # LoadTestChord sketch (a chord held forever) and leave it sounding into
+      # the shared capture card during the Tulip recording. So the shell holds
+      # the flock for both, and the harnesses skip their own (their lock would
+      # otherwise wait on ours). A PR whose harness predates --no-bench-lock
+      # takes no lock of its own, so it runs as-is under this one.
+      - name: Bench — AMYboard then Tulip, under one bench lock
+        id: bench
         working-directory: hwci
         # WiFi creds via env (not CLI args, which show in `ps`). The repo is public
         # but this job only runs same-repo PRs or forks a maintainer labelled
         # `hwci-ok` after review, so unvetted fork code never sees these. The
-        # harness redacts these values from the serial log it uploads.
+        # harness redacts these values from the serial log it uploads. Only the
+        # Tulip harness gets them (env -u strips them for the AMYboard run).
         env:
           TULIP_WIFI_SSID: ${{ secrets.TULIP_WIFI_SSID }}
           TULIP_WIFI_PASSWORD: ${{ secrets.TULIP_WIFI_PASSWORD }}
@@ -209,20 +206,52 @@ jobs:
           # downloading it (cleanup). Optional — skipped (with a warning) if unset.
           WORLD_ADMIN_TOKEN: ${{ secrets.WORLD_ADMIN_TOKEN }}
         run: |
-          set -o pipefail
+          set +e -o pipefail   # Actions runs bash -e; a failed board must not skip the other
+          echo "amy=failure" >> "$GITHUB_OUTPUT"; echo "tulip=failure" >> "$GITHUB_OUTPUT"
+          LOCK=/tmp/amyboard-bench.lock
+          exec 9>>"$LOCK"
+          echo "[bench] taking $LOCK for both boards (waits up to 15 min)"
+          if ! flock -w 900 9; then
+            echo "::error::bench lock $LOCK still held after 15 min"; exit 1
+          fi
+          echo "[bench] lock held"
+          nolock() { grep -q -- '--no-bench-lock' "$1" && echo --no-bench-lock; }
+
+          # AMYboard first (it ends silent). $FW_ARG is `--pr <N>` (Tulip) or
+          # `--url <amyboard-amypr-N…/…AMYBOARD.bin>` (AMY) — set by "Resolve run
+          # params". Unquoted so it splits into 2 args.
+          echo "::group::AMYboard — flash + drive + record + compare"
+          env -u TULIP_WIFI_SSID -u TULIP_WIFI_PASSWORD -u WORLD_ADMIN_TOKEN \
+            ~/hwci-venv/bin/python hwci.py $FW_ARG $(nolock hwci.py) \
+            --port /dev/amyboard-dongle \
+            --cdc-port /dev/amyboard-cdc \
+            --audio-device hw:CARD=Device,DEV=0 \
+            2>&1 | tee hwci-run.log
+          AMY_RC=$?
+          echo "::endgroup::"
+          [ $AMY_RC -eq 0 ] && echo "amy=success" >> "$GITHUB_OUTPUT"
+
+          # Then Tulip, always (even if AMYboard failed), still under the lock.
           # App-only flash (~20s): the bootloader/partition-table/filesystem rarely
           # change, and the bench board already has them. Use tulip-full-*.bin at 0x0
           # only to recover a wiped board.
+          echo "::group::Tulip — flash + drive REPL + record + compare"
           BIN="$(find tulip-fw -name 'tulip-firmware-TULIP4_R11.bin' | head -1)"
           if [ -z "$BIN" ]; then
-            echo "::error::Tulip firmware artifact missing (did the preview build it?)"; exit 1
+            echo "::error::Tulip firmware artifact missing (did the preview build it?)"; TULIP_RC=1
+          else
+            ~/hwci-venv/bin/python tulip_hwci.py $(nolock tulip_hwci.py) \
+              --firmware "$BIN" \
+              --port /dev/tulip-repl \
+              --audio-device hw:CARD=Device,DEV=0 \
+              --require-wifi \
+              2>&1 | tee tulip-run.log
+            TULIP_RC=$?
           fi
-          ~/hwci-venv/bin/python tulip_hwci.py \
-            --firmware "$BIN" \
-            --port /dev/tulip-repl \
-            --audio-device hw:CARD=Device,DEV=0 \
-            --require-wifi \
-            2>&1 | tee tulip-run.log
+          echo "::endgroup::"
+          [ $TULIP_RC -eq 0 ] && echo "tulip=success" >> "$GITHUB_OUTPUT"
+          echo "AMYboard rc=$AMY_RC   Tulip rc=$TULIP_RC"
+          exit 0   # verdicts go via outputs; the last step gates the job
 
       - name: Upload artifacts (recordings + serial logs + run logs)
         if: always()
@@ -254,8 +283,8 @@ jobs:
         uses: actions/github-script@v7
         env:
           IS_AMY: ${{ steps.ctx.outputs.is_amy }}
-          AMY_OUTCOME: ${{ steps.amy.outcome }}
-          TULIP_OUTCOME: ${{ steps.tulip.outcome }}
+          AMY_OUTCOME: ${{ steps.bench.outputs.amy }}
+          TULIP_OUTCOME: ${{ steps.bench.outputs.tulip }}
         with:
           # AMY runs comment cross-repo on the AMY PR → need a token with write on
           # shorepine/amy. Tulip runs comment in-repo with the default token.
@@ -298,5 +327,5 @@ jobs:
       - name: Mark job failed if either board failed
         if: always()
         run: |
-          echo "AMYboard: ${{ steps.amy.outcome }}    Tulip: ${{ steps.tulip.outcome }}"
-          [ "${{ steps.amy.outcome }}" = "success" ] && [ "${{ steps.tulip.outcome }}" = "success" ]
+          echo "AMYboard: ${{ steps.bench.outputs.amy }}    Tulip: ${{ steps.bench.outputs.tulip }}"
+          [ "${{ steps.bench.outputs.amy }}" = "success" ] && [ "${{ steps.bench.outputs.tulip }}" = "success" ]
