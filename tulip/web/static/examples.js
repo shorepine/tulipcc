@@ -174,7 +174,7 @@ def print_sound_info_and_play(play):
         print(" PCM sample number:", sound_number)
         print(" note number:", patches.drumkit[sound_number][0])
         if play:
-            tulip_pcm_synth.update_oscs(preset=sound_number,freq=0)
+            tulip_pcm_synth.update_oscs(preset=sound_number,freq=440)
             tulip_pcm_synth.note_on(patches.drumkit[sound_number][0])
 
     elif sound_type == 1: 
@@ -355,7 +355,7 @@ def make_patch(x):
     amy.send(osc=2, bp0="0,1,3400,0,0,0", phase=0.25, ratio=0.5, amp="1.68,0,0,1,0,0")
     amy.send(osc=3, bp0="0,1,6700,0,0,0", phase=0.25, ratio=1, amp="0.23,0,0,1,0,0")
     amy.send(osc=4, bp0="0,1,3400,0,0,0", phase=0.25, ratio=0.5, amp="1.68,0,0,1,0,0")
-    amy.send(osc=0, wave=amy.ALGO, algorithm=5, algo_source="1,2,3,4", bp0="0,1,147,0", bp1="0,1,179,1", freq="0,1,0,0,1,1")
+    amy.send(osc=0, wave=amy.ALGO, algorithm=5, algo_source="1,2,3,4", bp0="0,1,147,0", bp1="0,1,179,1", freq="440,1,0,0,1,1")
     amy.stop_store_patch(1024)
 
 TICKS_PER_MS = 108 * 48 / 60000.0

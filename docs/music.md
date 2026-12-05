@@ -479,7 +479,7 @@ Then, send the "root" oscillator instructions. This is the one you'd send note-o
 
 
 ```python
-amy.send(osc=0, wave=amy.ALGO, algorithm=5, algo_source="1,2,3,4", bp0="0,1,147,0", bp1="0,1,179,1", freq="0,1,0,0,1,1")
+amy.send(osc=0, wave=amy.ALGO, algorithm=5, algo_source="1,2,3,4", bp0="0,1,147,0", bp1="0,1,179,1", freq="440,1,0,0,1,1")
 ```
 
 Now, tell AMY to stop logging the patch and store it to a custom patch number.
