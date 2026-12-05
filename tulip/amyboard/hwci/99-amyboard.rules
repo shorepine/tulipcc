@@ -13,3 +13,12 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", SYMLINK+="a
 SUBSYSTEM=="tty", ATTRS{idVendor}=="caf0", ATTRS{idProduct}=="4009", SYMLINK+="amyboard-cdc"
 # Tulip CC onboard CH340K — one port for esptool flashing + MicroPython REPL + console
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7522", SYMLINK+="tulip-repl"
+
+# Let the runner (in group dialout) `usbreset` the Tulip's CH340K and the hub it
+# sits on. tulip_hwci.py does this when the CH340K wedges (open() -> EIO, kernel
+# "failed to send control message: -110") after a bad AMYboard re-enumeration on
+# the same hub. Needs `usbreset` (usbutils). Re-run the install + reload below with
+# `udevadm trigger --subsystem-match=usb` too so existing devices pick this up.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a86", ATTR{idProduct}=="7522", MODE="0664", GROUP="dialout"
+# Genesys Logic USB 2.0 hub (05e3:0610) the CH340K + AMYboard share on the bench.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05e3", ATTR{idProduct}=="0610", MODE="0664", GROUP="dialout"

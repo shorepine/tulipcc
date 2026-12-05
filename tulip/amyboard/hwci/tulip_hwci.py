@@ -125,18 +125,134 @@ def resolve_firmware(args):
     return path, True
 
 
-def flash(port, bin_path, baud, offset="0x10000"):
+# ── CH340K USB recovery ───────────────────────────────────────────────────────
+# On the bench Pi the Tulip's CH340K shares a cheap single-TT USB 2.0 hub with the
+# AMYboard. When the AMYboard test's flash/reboot cycle re-enumerates badly
+# (kernel: `device not accepting address, error -71` / `invalid context state`),
+# the CH340K can stop answering control transfers for minutes (`failed to send
+# control message: -110`) without ever disconnecting — so /dev/tulip-repl still
+# exists but open() fails with EIO and esptool dies before flashing. A USB reset
+# of the CH340K (or, failing that, of its hub) clears it. `usbreset` needs write
+# access to /dev/bus/usb/BBB/DDD — see the usb_device rules in 99-amyboard.rules.
+CH340K_ID = ("1a86", "7522")
+
+
+def _sysfs_read(d, name):
+    try:
+        with open(os.path.join(d, name)) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def ch340_usb_dirs(port):
+    """(device_dir, hub_dir) in /sys/bus/usb for the CH340K behind `port`, found
+    via the tty's sysfs link, else by USB id. Either may be None."""
+    dev = None
+    tty = os.path.basename(os.path.realpath(port))
+    link = f"/sys/class/tty/{tty}/device"
+    if os.path.exists(link):
+        d = os.path.realpath(link)
+        while d != "/" and _sysfs_read(d, "devnum") is None:
+            d = os.path.dirname(d)
+        if d != "/":
+            dev = d
+    if dev is None and os.path.isdir("/sys/bus/usb/devices"):
+        for name in sorted(os.listdir("/sys/bus/usb/devices")):
+            d = os.path.realpath(os.path.join("/sys/bus/usb/devices", name))
+            if (_sysfs_read(d, "idVendor"), _sysfs_read(d, "idProduct")) == CH340K_ID:
+                dev = d
+                break
+    if dev is None:
+        return None, None
+    hub = os.path.dirname(dev)
+    # never reset a root hub ("usbN") — that would drop the whole bus
+    if _sysfs_read(hub, "devnum") is None or os.path.basename(hub).startswith("usb"):
+        hub = None
+    return dev, hub
+
+
+def usb_reset(d, what):
+    if not d or not shutil.which("usbreset"):
+        print(f"[usb] can't reset {what}: "
+              f"{'no usbreset' if d else 'device not found in sysfs'}")
+        return False
+    bus, num = int(_sysfs_read(d, "busnum")), int(_sysfs_read(d, "devnum"))
+    r = subprocess.run(["usbreset", f"{bus:03d}/{num:03d}"],
+                       capture_output=True, text=True)
+    out = (r.stdout + r.stderr).strip().replace("\n", " | ")
+    # usbreset exits 0 even on "can't open [Permission denied]"; success prints "... ok"
+    ok = r.returncode == 0 and out.rstrip().endswith("ok")
+    print(f"[usb] usbreset {what} {bus:03d}/{num:03d} ({os.path.basename(d)}) "
+          f"-> {'ok' if ok else 'FAILED'}: {out}")
+    if not ok and "Permission denied" in out:
+        print("[usb] install the usb_device rules from 99-amyboard.rules to allow resets")
+    return ok
+
+
+def port_opens(port):
+    """True if the tty opens and accepts line settings (which is exactly what EIOs
+    when the CH340K is wedged). Opening pulses the auto-reset; harmless pre-flash."""
+    import serial
+    try:
+        s = serial.Serial()
+        s.port, s.baudrate, s.timeout = port, 115200, 0.2
+        s.dtr = s.rts = False
+        s.open()
+        s.close()
+        return True
+    except Exception as e:
+        print(f"[usb] {port} won't open: {e}")
+        return False
+
+
+def wait_port(port, timeout_s):
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if os.path.exists(port) and port_opens(port):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1.0)
+
+
+def recover_port(port, attempt, dirs):
+    """Escalating recovery: 1st reset the CH340K, then its hub. `dirs` is resolved
+    before any reset, since a reset can briefly remove the tty's sysfs link."""
+    dev, hub = dirs
+    if attempt == 1 or not hub:
+        usb_reset(dev, "CH340K")
+    else:
+        usb_reset(hub, "CH340K's hub")
+    time.sleep(2.0)  # re-enumeration
+    ok = wait_port(port, 15.0)
+    print(f"[usb] {port} {'is back' if ok else 'still not opening'}")
+    return ok
+
+
+def flash(port, bin_path, baud, offset="0x10000", attempts=3):
     """Flash `bin_path` at `offset` over the CH340K. Default offset 0x10000 is the
     app (micropython) partition only — fast (~20s), which is all a per-PR test needs
     since the bootloader/partition-table/filesystem rarely change. esptool's --before
     default-reset uses the CH340K's DTR/RTS auto-reset to enter the ROM bootloader;
     --after hard-reset boots. To restore a wiped board, flash the FULL image
-    (`tulip-full-*.bin`) at 0x0 instead (`--flash-offset 0x0`)."""
+    (`tulip-full-*.bin`) at 0x0 instead (`--flash-offset 0x0`).
+
+    Checks the port opens first and retries esptool up to `attempts` times, USB-
+    resetting the CH340K (then its hub) in between — see "CH340K USB recovery"."""
     cmd = [sys.executable, "-m", "esptool", "--chip", "esp32s3", "--port", port,
            "--baud", str(baud), "--before", "default-reset", "--after", "hard-reset",
            "write-flash", offset, bin_path]
-    print("[flash]", " ".join(cmd))
-    subprocess.run(cmd, check=True)
+    dirs = ch340_usb_dirs(port)
+    if not port_opens(port):
+        recover_port(port, 1, dirs)
+    for attempt in range(1, attempts + 1):
+        print(f"[flash] (attempt {attempt}/{attempts})", " ".join(cmd))
+        if subprocess.run(cmd).returncode == 0:
+            return
+        if attempt < attempts:
+            recover_port(port, attempt, dirs)
+    sys.exit(f"[flash] esptool failed {attempts} times on {port}")
 
 
 # ── serial REPL (with secret redaction) ───────────────────────────────────────
