@@ -663,8 +663,13 @@ def run_sketch():
             sys.print_exception(e)
         except Exception:
             pass
-        # Self-heal: if sketch.py is corrupted (SyntaxError from stray bytes,
-        # etc.), overwrite it with the default and try once more so the board
+        # A runtime error does not mean that sketch.py is corrupted. Keep the
+        # user's file unchanged and leave the board without a running sketch.
+        if not isinstance(e, SyntaxError):
+            cd(tulip.root_dir() + "user")
+            return
+        # Self-heal: if sketch.py has a syntax error (for example from stray
+        # bytes), overwrite it with the default and try once more so the board
         # doesn't end up stuck in a bad state across saves/syncs.
         try:
             tulip.stderr_write("sketch.py corrupted — restoring default")
