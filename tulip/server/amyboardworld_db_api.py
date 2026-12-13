@@ -140,6 +140,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Read-only Discord MCP connector at /mcp/discord/<DISCORD_MCP_SECRET>
+# (disabled unless that env var is set). See discord_mcp.py.
+from discord_mcp import router as discord_mcp_router  # noqa: E402
+app.include_router(discord_mcp_router)
+
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
