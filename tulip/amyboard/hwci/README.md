@@ -233,8 +233,10 @@ TULIP_WIFI_SSID=net TULIP_WIFI_PASSWORD=pw python3 tulip_hwci.py \
 AMYboard; a bad AMYboard re-enumeration (kernel `error -71` / `invalid context
 state`) can leave the CH340K timing out (`-110`) so `/dev/tulip-repl` exists but
 won't open (EIO). Before flashing, `tulip_hwci.py` checks that the port opens, and
-retries esptool up to 3×, running `usbreset` on the CH340K and then on its hub in
-between. That needs `usbreset` (usbutils) and the `usb_device` rules in
+retries esptool up to 3×, escalating in between: `usbreset` on the CH340K, then on
+its hub, then waiting up to 150 s for the hub to power-cycle the port by itself. That
+last step matters because a wedged CH340K can drop off the bus entirely (so there is
+nothing left to reset) and only comes back about 2 min later. That needs `usbreset` (usbutils) and the `usb_device` rules in
 `99-amyboard.rules` (runner in group `dialout`); without them it logs why the
 reset was skipped and still retries.
 

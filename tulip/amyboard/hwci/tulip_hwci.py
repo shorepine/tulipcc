@@ -177,7 +177,13 @@ def usb_reset(d, what):
         print(f"[usb] can't reset {what}: "
               f"{'no usbreset' if d else 'device not found in sysfs'}")
         return False
-    bus, num = int(_sysfs_read(d, "busnum")), int(_sysfs_read(d, "devnum"))
+    busnum, devnum = _sysfs_read(d, "busnum"), _sysfs_read(d, "devnum")
+    if busnum is None or devnum is None:
+        # The device dropped off the bus since `d` was resolved (a wedged CH340K
+        # that the kernel gave up on): there is nothing left to reset.
+        print(f"[usb] can't reset {what}: gone from sysfs ({os.path.basename(d)})")
+        return False
+    bus, num = int(busnum), int(devnum)
     r = subprocess.run(["usbreset", f"{bus:03d}/{num:03d}"],
                        capture_output=True, text=True)
     out = (r.stdout + r.stderr).strip().replace("\n", " | ")
@@ -216,16 +222,28 @@ def wait_port(port, timeout_s):
         time.sleep(1.0)
 
 
-def recover_port(port, attempt, dirs):
-    """Escalating recovery: 1st reset the CH340K, then its hub. `dirs` is resolved
-    before any reset, since a reset can briefly remove the tty's sysfs link."""
-    dev, hub = dirs
-    if attempt == 1 or not hub:
-        usb_reset(dev, "CH340K")
-    else:
+def recover_port(port, level, dirs):
+    """Escalating recovery: level 1 resets the CH340K, level 2+ its hub, and past
+    that waits for the kernel's own port power-cycle. `dirs` is what was resolved
+    before any reset (a reset can briefly remove the tty's sysfs link, and a wedged
+    CH340K can drop off the bus entirely); re-resolve each time, keeping the
+    original hub, which outlives the device."""
+    dev, hub = ch340_usb_dirs(port)
+    hub = hub or dirs[1]
+    if level == 1 and dev and usb_reset(dev, "CH340K"):
+        time.sleep(2.0)  # re-enumeration
+        ok = wait_port(port, 15.0)
+    elif level <= 2 and hub:
+        # Resetting the hub also re-enumerates the AMYboard on it; its test has
+        # already run by the time the Tulip's does.
         usb_reset(hub, "CH340K's hub")
-    time.sleep(2.0)  # re-enumeration
-    ok = wait_port(port, 15.0)
+        time.sleep(2.0)
+        ok = wait_port(port, 30.0)
+    else:
+        # Seen on the bench: the CH340K stops answering (-110), drops off the bus,
+        # and only comes back ~2 min later when the hub power-cycles the port.
+        print(f"[usb] waiting up to 150s for {port} to come back on its own")
+        ok = wait_port(port, 150.0)
     print(f"[usb] {port} {'is back' if ok else 'still not opening'}")
     return ok
 
@@ -244,14 +262,18 @@ def flash(port, bin_path, baud, offset="0x10000", attempts=3):
            "--baud", str(baud), "--before", "default-reset", "--after", "hard-reset",
            "write-flash", offset, bin_path]
     dirs = ch340_usb_dirs(port)
+    level = 0
     if not port_opens(port):
-        recover_port(port, 1, dirs)
+        level += 1
+        while not recover_port(port, level, dirs) and level < 3:
+            level += 1
     for attempt in range(1, attempts + 1):
         print(f"[flash] (attempt {attempt}/{attempts})", " ".join(cmd))
         if subprocess.run(cmd).returncode == 0:
             return
         if attempt < attempts:
-            recover_port(port, attempt, dirs)
+            level = min(level + 1, 3)
+            recover_port(port, level, dirs)
     sys.exit(f"[flash] esptool failed {attempts} times on {port}")
 
 
