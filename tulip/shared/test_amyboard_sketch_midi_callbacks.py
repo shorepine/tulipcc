@@ -20,8 +20,9 @@ sys.modules["tulip"].board = lambda: "AMYBOARD"
 # A real (tiny) midi module: the callback registry is what's under test.
 midi = types.ModuleType("midi")
 midi.MIDI_CALLBACKS = set()
+midi.MIDI_PORT_CALLBACKS = set()
 midi.sysex_callback = None
-midi.add_callback = lambda fn: midi.MIDI_CALLBACKS.add(fn)
+midi.add_callback = lambda fn, with_port=False: (midi.MIDI_PORT_CALLBACKS if with_port else midi.MIDI_CALLBACKS).add(fn)
 midi.remove_callback = lambda fn: midi.MIDI_CALLBACKS.remove(fn)
 sys.modules["midi"] = midi
 
@@ -50,6 +51,12 @@ import midi
 midi.remove_callback(midi.SYSTEM_CB)
 """
 SKETCH_EMPTY = "x = 1\n"
+SKETCH_PORT_CB = """
+import midi
+def on_midi_port(m, port):
+    pass
+midi.add_callback(on_midi_port, with_port=True)
+"""
 
 
 def write_sketch(src):
@@ -105,6 +112,17 @@ check(system_cb not in midi.MIDI_CALLBACKS, "sketch may remove the system callba
 write_sketch(SKETCH_EMPTY)
 amyboard.restart_sketch()
 check(system_cb in midi.MIDI_CALLBACKS, "system callback restored after that sketch is replaced")
+
+# Port-aware callbacks (midi.add_callback(fn, with_port=True)) live in their
+# own set and must be cleaned up on restart too.
+write_sketch(SKETCH_PORT_CB)
+for i in range(4):
+    amyboard.restart_sketch()
+check(len(midi.MIDI_PORT_CALLBACKS) == 1, "4 restarts: exactly one with_port sketch callback (got %d)" % len(midi.MIDI_PORT_CALLBACKS))
+check(next(iter(midi.MIDI_PORT_CALLBACKS)) is sys.modules["sketch"].on_midi_port, "the remaining with_port callback is the NEW module's")
+write_sketch(SKETCH_EMPTY)
+amyboard.restart_sketch()
+check(midi.MIDI_PORT_CALLBACKS == set(), "switching sketches removes the old with_port callback")
 
 if failures:
     print("\n%d FAILED" % len(failures))

@@ -348,8 +348,9 @@ STATIC mp_obj_t tulip_midi_out(size_t n_args, const mp_obj_t *args) {
 
 STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_midi_out_obj, 1, 1, tulip_midi_out);
 
-// tulip.usb_midi_out(data): USB host MIDI only. Returns False if no USB MIDI
-// device (with an OUT endpoint) is connected, so nothing was sent.
+// tulip.usb_midi_out(data): USB MIDI only -- the USB host device on Tulip CC,
+// the USB gadget (computer) on AMYboard. Returns False if nothing was sent
+// (Tulip CC with no USB MIDI device connected, or Desktop/Web).
 STATIC mp_obj_t tulip_usb_midi_out(mp_obj_t data) {
     return mp_obj_new_bool(midi_out_with(data, tulip_send_usb_midi_out));
 }
@@ -364,13 +365,14 @@ STATIC mp_obj_t tulip_trs_midi_out(mp_obj_t data) {
 
 STATIC MP_DEFINE_CONST_FUN_OBJ_1(tulip_trs_midi_out_obj, tulip_trs_midi_out);
 
-// tulip.usb_midi_to_synth([enabled]) -> bool. Whether USB host MIDI in drives
+// tulip.usb_midi_to_synth([enabled]) -> bool. Whether USB MIDI in drives
 // AMY (internal synth, CC mappings, program change, clock) and midi.py's default
 // callback, like TRS does. Default True. False: USB MIDI only reaches your own
 // Python callbacks / tulip.midi_in().
 extern volatile bool tulip_usb_midi_to_synth;
+extern void tulip_set_usb_midi_to_synth(bool enabled);
 STATIC mp_obj_t tulip_usb_midi_to_synth_fn(size_t n_args, const mp_obj_t *args) {
-    if(n_args > 0) tulip_usb_midi_to_synth = mp_obj_is_true(args[0]);
+    if(n_args > 0) tulip_set_usb_midi_to_synth(mp_obj_is_true(args[0]));
     return mp_obj_new_bool(tulip_usb_midi_to_synth);
 }
 

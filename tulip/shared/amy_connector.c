@@ -204,24 +204,21 @@ uint8_t external_cv_render(uint16_t osc, SAMPLE * buf, uint16_t len) {
 extern void midi_msg_handler(uint8_t * bytes, uint16_t len, uint8_t is_sysex, uint32_t time);
 #endif
 
-// Which physical port the MIDI being parsed on this thread came from.
-// Each input runs on its own task/thread -- TRS (UART) on AMY's MIDI task,
-// USB host on the USB host task, tulip.midi_local() on the MicroPython task --
-// and AMY calls tulip_midi_input_hook synchronously on the parsing thread, so
-// a thread-local tag tells the hook the source without changing AMY's API.
-// Threads that never set it (UART, and the host MIDI on Desktop/Web) are TRS.
-static _Thread_local uint8_t tls_midi_port = TULIP_MIDI_PORT_TRS;
-void tulip_midi_set_thread_port(uint8_t port) { tls_midi_port = port; }
-
 // Source port of each queued message, parallel to last_midi[]
 uint8_t last_midi_port[MIDI_QUEUE_DEPTH];
 volatile uint8_t tulip_sysex_port = TULIP_MIDI_PORT_TRS;
 
-// When false, USB host MIDI in skips AMY entirely (no internal synth, CC
-// mappings, program change, clock or transport) and only reaches Python.
-// Python's default midi.py callback checks this too. Default true: USB and TRS
-// are merged, as they always have been.
+// When false, USB MIDI in (Tulip CC: USB host; AMYboard: USB gadget) doesn't
+// drive AMY (no internal synth, CC mappings, program change, clock or
+// transport) and only reaches Python. Python's default midi.py callback checks
+// this too. Default true: USB and TRS are merged, as they always have been.
 volatile bool tulip_usb_midi_to_synth = true;
+void tulip_set_usb_midi_to_synth(bool enabled) {
+    tulip_usb_midi_to_synth = enabled;
+#ifndef AMY_IS_EXTERNAL
+    amy_midi_port_to_synth_set(AMY_MIDI_PORT_USB, enabled);
+#endif
+}
 
 // Queue a MIDI message for Python (tulip.midi_in / sysex_in) tagged with its
 // source port, and tell Python's midi_callback. If run_mappings, also
@@ -283,16 +280,22 @@ void tulip_midi_enqueue(uint8_t * data, uint16_t len, uint8_t is_sysex, uint8_t 
 // I am called when AMY receives MIDI in, whether it has been processed (played in a instrument) or not
 // In tulip i just fill up the last_midi queue so that MIDI input is accessible to Python
 // I also process sysex if given, and dispatch CC mappings via midi_msg_handler
+// AMY tells me which port (AMY_MIDI_PORT_*, same values as TULIP_MIDI_PORT_*)
+// the message came in on; a port routed away from the synth skips the mappings.
+#ifndef AMY_IS_EXTERNAL
+void tulip_midi_input_port_hook(uint8_t * data, uint16_t len, uint8_t is_sysex, uint8_t port) {
+    tulip_midi_enqueue(data, len, is_sysex, port, amy_midi_port_to_synth(port));
+}
+#endif
+
+// Tulip Web calls this directly from JS (AMY runs in a separate worker there)
 void tulip_midi_input_hook(uint8_t * data, uint16_t len, uint8_t is_sysex) {
-    tulip_midi_enqueue(data, len, is_sysex, tls_midi_port, 1);
+    tulip_midi_enqueue(data, len, is_sysex, TULIP_MIDI_PORT_TRS, 1);
 }
 
 void midi_local(uint8_t * bytes, uint16_t len) {
 #ifndef AMY_IS_EXTERNAL
-    uint8_t saved_port = tls_midi_port;
-    tls_midi_port = TULIP_MIDI_PORT_LOCAL;
-    convert_midi_bytes_to_messages(bytes, len, 0);
-    tls_midi_port = saved_port;
+    convert_midi_bytes_to_messages_port(bytes, len, 0, AMY_MIDI_PORT_LOCAL);
 #endif
 #ifdef __EMSCRIPTEN__
     for(uint16_t i=0;i<len;i++) {
@@ -310,14 +313,19 @@ extern bool midi_has_out;
 extern void send_usb_midi_out(uint8_t * data, uint16_t len);
 #endif
 
-// USB host MIDI out only (Tulip CC). Returns false if no USB MIDI device with
-// an OUT endpoint is connected (or this build has no USB host MIDI).
+// USB MIDI out only: the USB host MIDI device on Tulip CC, the USB MIDI
+// gadget (to a computer) on AMYboard. Returns false if there's nowhere to send
+// it: Tulip CC with no USB MIDI device with an OUT endpoint, or a build with no
+// USB MIDI (Desktop, Web).
 bool tulip_send_usb_midi_out(uint8_t* buf, uint16_t len) {
-#ifdef TULIP_HAS_USB_HOST_MIDI
+#if defined(TULIP_HAS_USB_HOST_MIDI)
     if(midi_has_out) {
         send_usb_midi_out(buf, len);
         return true;
     }
+#elif defined(AMYBOARD) && defined(ESP_PLATFORM)
+    amy_external_midi_output_port(AMY_MIDI_PORT_USB, buf, len);
+    return true;
 #else
     (void)buf; (void)len;
 #endif
@@ -327,16 +335,21 @@ bool tulip_send_usb_midi_out(uint8_t* buf, uint16_t len) {
 // TRS / UART MIDI out only (on Desktop/Web: the host's selected MIDI out)
 void tulip_send_trs_midi_out(uint8_t* buf, uint16_t len) {
 #ifndef AMY_IS_EXTERNAL
-    amy_external_midi_output(buf, len);
+    amy_external_midi_output_port(AMY_MIDI_PORT_UART, buf, len);
 #else
     (void)buf; (void)len;
 #endif
 }
 
-// tulip.midi_out(): both ports, as always
+// tulip.midi_out(): every port, as always
 void tulip_send_midi_out(uint8_t* buf, uint16_t len) {
-    tulip_send_usb_midi_out(buf, len);
-    tulip_send_trs_midi_out(buf, len);
+#ifdef TULIP_HAS_USB_HOST_MIDI
+    if(midi_has_out) send_usb_midi_out(buf, len);
+#endif
+#ifndef AMY_IS_EXTERNAL
+    // AMY's midi_out: UART, plus the USB gadget on AMYboard
+    amy_external_midi_output(buf, len);
+#endif
 }
 
 #ifndef AMY_IS_EXTERNAL
@@ -537,7 +550,7 @@ static void mount_gamma9001_drums(void) {
 
 void run_amy(uint8_t midi_out_pin) {
     amy_config_t amy_config = amy_default_config();
-    amy_config.amy_external_midi_input_hook = tulip_midi_input_hook;
+    amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
 #ifdef TULIP_USER_C_DSP
     amy_config.amy_external_render_hook = tulip_render_hook_chain;
 #else
@@ -617,7 +630,7 @@ void amyboard_set_midi_out(uint8_t midi_out_pin) {
 
 void run_amy(uint8_t capture_device_id, uint8_t playback_device_id) {
     amy_config_t amy_config = amy_default_config();
-    amy_config.amy_external_midi_input_hook = tulip_midi_input_hook;
+    amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
     extern void tulip_amy_sequencer_hook(uint32_t tick_count);
     amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
@@ -652,7 +665,7 @@ void run_amy(uint8_t capture_device_id, uint8_t playback_device_id) {
 // amy_event_midi_message_received(); AMY opens nothing itself.
 void run_amy(void) {
     amy_config_t amy_config = amy_default_config();
-    amy_config.amy_external_midi_input_hook = tulip_midi_input_hook;
+    amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
     amy_config.amy_external_render_hook = external_cv_render;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
     extern void tulip_amy_sequencer_hook(uint32_t tick_count);

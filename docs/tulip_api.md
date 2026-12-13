@@ -693,11 +693,11 @@ tulip.usb_midi_to_synth(False)  # USB MIDI now only reaches your callbacks
 tulip.usb_midi_to_synth()       # -> False; True (the default) restores merged behaviour
 ```
 
-With `tulip.usb_midi_to_synth(False)`, incoming USB MIDI skips AMY entirely: no synth notes, program changes, `midi.config` CC mappings, arpeggiator, or clock/transport sync. It still reaches every callback, and `tulip.midi_in()`. TRS MIDI is unaffected. USB sysex is still parsed, so AMY-over-SYSEX and `midi.sysex_callback` keep working.
+With `tulip.usb_midi_to_synth(False)`, incoming USB MIDI doesn't drive AMY: no synth notes, program changes, `midi.config` CC mappings, arpeggiator, or clock/transport sync. It still reaches every callback, and `tulip.midi_in()`. TRS MIDI is unaffected. USB sysex is still parsed, so AMY-over-SYSEX and `midi.sysex_callback` keep working.
 
 At a lower level, `tulip.midi_in(True)` returns `(message, port)` instead of just the message, and `tulip.sysex_in(True)` returns `(sysex, port)`. The port values are `tulip.MIDI_PORT_TRS` (0), `tulip.MIDI_PORT_USB` (1) and `tulip.MIDI_PORT_LOCAL` (2), the same as `midi.TRS`, `midi.USB` and `midi.LOCAL`.
 
-USB host MIDI only exists on Tulip CC. On Tulip Desktop and Tulip Web, all MIDI in reports as `TRS` (the selected MIDI port; on Tulip Web, `tulip.midi_local()` messages too), `tulip.trs_midi_out()` sends to the selected MIDI out, and `tulip.usb_midi_out()` does nothing and returns `False`.
+On AMYboard the same functions split the USB MIDI *gadget* (the computer it's plugged into) from TRS; see the [AMYboard docs](amyboard/python.md#keeping-usb-and-trs-midi-apart). USB host MIDI only exists on Tulip CC. On Tulip Desktop and Tulip Web, all MIDI in reports as `TRS` (the selected MIDI port; on Tulip Web, `tulip.midi_local()` messages too), `tulip.trs_midi_out()` sends to the selected MIDI out, and `tulip.usb_midi_out()` does nothing and returns `False`.
 
 ### MIDI Realtime Clock Sync (`F8`/`FA`/`FC`)
 

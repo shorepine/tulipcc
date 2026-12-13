@@ -287,13 +287,14 @@ MIDI_PORT_CALLBACKS = set()
 
 # MIDI ports, as passed to with_port callbacks (same values as tulip.MIDI_PORT_*)
 TRS = 0    # the TRS MIDI jack (on Tulip Desktop / Web: the selected MIDI input)
-USB = 1    # a USB host MIDI device plugged into Tulip CC
+USB = 1    # USB MIDI: a USB MIDI device plugged into Tulip CC, or the computer
+           # AMYboard is plugged into
 LOCAL = 2  # sent by tulip.midi_local()
 
 # Add a midi callback. fn(message) gets every incoming MIDI message (bytes).
 # With with_port=True it is called as fn(message, port) instead, port being
 # midi.TRS, midi.USB or midi.LOCAL, so you can tell a USB controller apart
-# from your TRS MIDI network.
+# (or a computer) apart from your TRS MIDI network.
 def add_callback(fn, with_port=False):
     (MIDI_PORT_CALLBACKS if with_port else MIDI_CALLBACKS).add(fn)
 

@@ -203,42 +203,16 @@ uint8_t mouse_buttons[3];
 // See Table 4-1 in the MIDI 1.0 spec at usb.org.
 //
 
-// From tulip/shared/amy_connector.{c,h}
-#define TULIP_MIDI_PORT_USB 1
-extern void tulip_midi_set_thread_port(uint8_t port);
-extern void tulip_midi_enqueue(uint8_t * data, uint16_t len, uint8_t is_sysex, uint8_t port, uint8_t run_mappings);
-extern volatile bool tulip_usb_midi_to_synth;
+// From amy/src/amy_midi.h
+#define AMY_MIDI_PORT_USB 1
+extern void convert_midi_bytes_to_messages_port(uint8_t * data, size_t len, uint8_t usb, uint8_t port);
 
-// One USB-MIDI event packet in. By default it goes through AMY's MIDI parser
-// exactly like TRS input (internal synth, CC mappings, then Python), tagged as
-// the USB port. With tulip.usb_midi_to_synth(False) it skips AMY and is queued
-// straight to Python. USB-MIDI packets are already whole messages, so that path
-// doesn't need AMY's byte parser -- except sysex, which still goes through it to
-// be reassembled (it reaches tulip.sysex_in(); AMY's own 00 03 45 wire
-// commands in sysex are still obeyed).
+// One USB-MIDI event packet in. Strip the first byte (cable number + code
+// index); the rest is the MIDI message, which AMY parses tagged as the USB
+// port -- so tulip.usb_midi_to_synth(False) can keep it off the synth and
+// Python sees which port it came from.
 static void usb_midi_packet_in(uint8_t *pkt) {
-    // This always runs on the USB host task; tag everything parsed here as USB.
-    tulip_midi_set_thread_port(TULIP_MIDI_PORT_USB);
-    uint8_t *m = pkt + 1;
-    uint8_t cin = pkt[0] & 0x0F;
-    if(tulip_usb_midi_to_synth) {
-        convert_midi_bytes_to_messages(m, 3, 1);
-        return;
-    }
-    uint16_t len = 0;
-    switch(cin) {
-        case 0x2: case 0xC: case 0xD: len = 2; break;  // 2-byte sys common, PC, channel pressure
-        case 0x3: case 0x8: case 0x9: case 0xA: case 0xB: case 0xE: len = 3; break;
-        case 0xF: len = 1; break;                      // single byte (real-time)
-        case 0x5: len = (m[0] == 0xF7) ? 0 : 1; break;  // 1-byte sys common, or sysex end
-        default: len = 0; break;                       // 0x4/0x6/0x7 sysex, 0x0/0x1 reserved
-    }
-    if(len == 0) {
-        if(cin >= 0x4 && cin <= 0x7) convert_midi_bytes_to_messages(m, 3, 1);
-        return;
-    }
-    if(m[0] == 0xF8) return;  // clock: never forwarded to Python (same as AMY's parser)
-    tulip_midi_enqueue(m, len, 0, TULIP_MIDI_PORT_USB, 0);
+    convert_midi_bytes_to_messages_port(pkt + 1, 3, 1, AMY_MIDI_PORT_USB);
 }
 
 static void midi_transfer_cb(usb_transfer_t *transfer) {
