@@ -161,7 +161,7 @@ jobs:
   #   MACOS_NOTARY_API_KEY_ID     — key ID for that key
   #   MACOS_NOTARY_API_ISSUER_ID  — issuer ID for that key
   desktop:
-    runs-on: macos-14
+    runs-on: macos-15
     permissions:
       contents: write                # upload Tulip_Desktop.zip to the 'tulip' release
     steps:
