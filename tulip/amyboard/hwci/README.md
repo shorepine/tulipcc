@@ -12,8 +12,8 @@ Two physical boards share one Pi bench, each with its own runner script:
   the **MicroPython serial REPL** instead of MIDI (Tulip has no USB-MIDI). See the
   [Tulip](#tulip-tulip4_r11) section below.
 
-Exit code 0 = pass, 1 = fail. Validated on a **Raspberry Pi 5 / Debian 13** (the
-intended self-hosted CI runner); also runs on macOS for dev. The CI workflow that
+Exit code 0 = pass, 1 = fail. Validated on a **Raspberry Pi 5 / Debian 13**; the
+self-hosted CI runner is now a **Raspberry Pi 4** (`amyboardci2`); also runs on macOS for dev. The CI workflow that
 drives both on every PR is `.github/workflows/amyboard-hwci.yml`.
 
 Board control (the SysEx protocol, MIDI backends, AMYboard World fetch) comes
@@ -210,11 +210,26 @@ they're repo secrets and the job passes `--require-wifi` (a missing secret fails
 loudly); `--no-wifi` runs audio-only.
 
 Bench wiring: Tulip's analog out is summed into the **same** capture card as the
-AMYboard, so the two tests must run sequentially (the CI job does this). Power the
-Tulip from a **separate 5V supply** (a USB power-injection cable: D+/D-/GND to the
-Pi, GND common, VBUS from the external adapter) — a Tulip on the Pi's own USB
-power can trip the Pi 5's shared USB over-current protection and drop the whole
-bench.
+AMYboard, so the two tests must run sequentially (the CI job does this).
+
+USB layout on the Pi 4 bench (keep it this way):
+
+| Pi 4 USB port | Device |
+|---|---|
+| 1 | self-powered Genesys `05e3:0610` hub → **Tulip only** (CH340K) |
+| 2 | CH9102F flashing dongle (AMYboard debug header) |
+| 3 | C-Media audio capture card |
+| 4 | **AMYboard** native USB (MIDI + CDC) |
+
+- **Never power the Tulip from the Pi's own USB ports.** The Pi's ports share one
+  small current budget; a Tulip on them tripped the Pi 5's over-current protection
+  and dropped the whole bench. It gets its power from the self-powered hub (or a
+  USB power-injection cable: D+/D-/GND to the Pi, VBUS from an external adapter).
+- **Keep the AMYboard off the Tulip's hub.** The Genesys hub is single-TT with
+  ganged port power. With both boards on it, the AMYboard's re-enumerations during
+  its own test wedged the Tulip's CH340K in roughly a third of runs (see below), and
+  the kernel's port power-cycle that brings the CH340K back also power-cycled the
+  AMYboard. The AMYboard draws little, so it goes straight into the Pi.
 
 ```
 # capture references once (audio always; screenshot too if WiFi creds are set):
@@ -229,14 +244,15 @@ TULIP_WIFI_SSID=net TULIP_WIFI_PASSWORD=pw python3 tulip_hwci.py \
 `ttyUSB*`). `--no-flash` skips flashing to iterate on the checks. References are
 **bench-specific** (board + audio gain); re-capture with `--update-reference`.
 
-**CH340K wedge recovery.** On the bench the CH340K shares a USB 2.0 hub with the
-AMYboard; a bad AMYboard re-enumeration (kernel `error -71` / `invalid context
+**CH340K wedge recovery.** When the CH340K shared a USB 2.0 hub with the
+AMYboard (the layout before Dec 2026), a bad AMYboard re-enumeration (kernel `error -71` / `invalid context
 state`) can leave the CH340K timing out (`-110`) so `/dev/tulip-repl` exists but
 won't open (EIO). Before flashing, `tulip_hwci.py` checks that the port opens, and
 retries esptool up to 3×, escalating in between: `usbreset` on the CH340K, then on
 its hub, then waiting up to 150 s for the hub to power-cycle the port by itself. That
 last step matters because a wedged CH340K can drop off the bus entirely (so there is
-nothing left to reset) and only comes back about 2 min later. That needs `usbreset` (usbutils) and the `usb_device` rules in
+nothing left to reset) and only comes back about 2 min later. The recovery stays in
+as a safety net with the separated layout. The resets need `usbreset` (usbutils) and the `usb_device` rules in
 `99-amyboard.rules` (runner in group `dialout`); without them it logs why the
 reset was skipped and still retries.
 
