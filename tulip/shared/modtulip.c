@@ -272,56 +272,109 @@ extern uint8_t last_midi_len[MIDI_QUEUE_DEPTH];
 extern int16_t midi_queue_head;
 extern int16_t midi_queue_tail ;
 
-STATIC mp_obj_t tulip_midi_in(size_t n_args, const mp_obj_t *args) {
+extern uint8_t last_midi_port[MIDI_QUEUE_DEPTH];
 
+// tulip.midi_in() -> bytes or None.
+// tulip.midi_in(True) -> (bytes, port) or None, port one of tulip.MIDI_PORT_*.
+STATIC mp_obj_t tulip_midi_in(size_t n_args, const mp_obj_t *args) {
+    bool with_port = (n_args > 0) && mp_obj_is_true(args[0]);
     if(midi_queue_head != midi_queue_tail) {
         int16_t prev_head = midi_queue_head;
         // Step on the head, hope no-one notices before we pop it.
         midi_queue_head = (midi_queue_head + 1) % MIDI_QUEUE_DEPTH;
-        return mp_obj_new_bytes(last_midi[prev_head],
-                                last_midi_len[prev_head]);
+        mp_obj_t msg = mp_obj_new_bytes(last_midi[prev_head],
+                                        last_midi_len[prev_head]);
+        if(!with_port) return msg;
+        mp_obj_t tuple[2] = { msg, MP_OBJ_NEW_SMALL_INT(last_midi_port[prev_head]) };
+        return mp_obj_new_tuple(2, tuple);
     } 
     return mp_const_none;
 }
 
-STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_midi_in_obj, 0, 0, tulip_midi_in);
+STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_midi_in_obj, 0, 1, tulip_midi_in);
 
 extern uint8_t * tulip_sysex_buffer;
 extern volatile uint16_t tulip_sysex_len;
+extern volatile uint8_t tulip_sysex_port;
+// tulip.sysex_in() -> bytes or None; tulip.sysex_in(True) -> (bytes, port) or None
 STATIC mp_obj_t tulip_sysex_in(size_t n_args, const mp_obj_t *args) {
     if(tulip_sysex_len) {
         mp_obj_t sysex_bytes = mp_obj_new_bytes(tulip_sysex_buffer, tulip_sysex_len);
+        uint8_t port = tulip_sysex_port;
         tulip_sysex_len = 0; // consumed, move on
+        if((n_args > 0) && mp_obj_is_true(args[0])) {
+            mp_obj_t tuple[2] = { sysex_bytes, MP_OBJ_NEW_SMALL_INT(port) };
+            return mp_obj_new_tuple(2, tuple);
+        }
         return sysex_bytes;
     } 
     return mp_const_none;
 }
 
 
-STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_sysex_in_obj, 0, 0, tulip_sysex_in);
+STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_sysex_in_obj, 0, 1, tulip_sysex_in);
 
 extern void tulip_send_midi_out(uint8_t *, uint16_t);
+extern bool tulip_send_usb_midi_out(uint8_t *, uint16_t);
+extern void tulip_send_trs_midi_out(uint8_t *, uint16_t);
 
-STATIC mp_obj_t tulip_midi_out(size_t n_args, const mp_obj_t *args) {
-    if(mp_obj_get_type(args[0]) == &mp_type_bytes) {
+// Call send(buf, len) with the bytes of a bytes object or a list of ints.
+STATIC bool midi_out_with(mp_obj_t data, bool (*send)(uint8_t *, uint16_t)) {
+    if(mp_obj_get_type(data) == &mp_type_bytes) {
         mp_buffer_info_t bufinfo;
-        mp_get_buffer(args[0], &bufinfo, MP_BUFFER_READ);
-        tulip_send_midi_out((uint8_t*)bufinfo.buf, bufinfo.len);
-    } else {
-        mp_obj_t *items;
-        size_t len;
-        mp_obj_get_array(args[0], &len, &items);
-        uint8_t *b = malloc_caps(len, MALLOC_CAP_INTERNAL);
-        for(uint16_t i=0;i<(uint16_t)len;i++) {
-            b[i] = mp_obj_get_int(items[i]);
-        }
-        tulip_send_midi_out(b, len);
-        free_caps(b);
+        mp_get_buffer(data, &bufinfo, MP_BUFFER_READ);
+        return send((uint8_t*)bufinfo.buf, bufinfo.len);
     }
+    mp_obj_t *items;
+    size_t len;
+    mp_obj_get_array(data, &len, &items);
+    uint8_t *b = malloc_caps(len, MALLOC_CAP_INTERNAL);
+    for(uint16_t i=0;i<(uint16_t)len;i++) {
+        b[i] = mp_obj_get_int(items[i]);
+    }
+    bool r = send(b, len);
+    free_caps(b);
+    return r;
+}
+
+STATIC bool send_both(uint8_t *b, uint16_t len) { tulip_send_midi_out(b, len); return true; }
+STATIC bool send_trs(uint8_t *b, uint16_t len) { tulip_send_trs_midi_out(b, len); return true; }
+
+// tulip.midi_out(data): TRS and USB host MIDI
+STATIC mp_obj_t tulip_midi_out(size_t n_args, const mp_obj_t *args) {
+    midi_out_with(args[0], send_both);
     return mp_const_none;
 }
 
 STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_midi_out_obj, 1, 1, tulip_midi_out);
+
+// tulip.usb_midi_out(data): USB host MIDI only. Returns False if no USB MIDI
+// device (with an OUT endpoint) is connected, so nothing was sent.
+STATIC mp_obj_t tulip_usb_midi_out(mp_obj_t data) {
+    return mp_obj_new_bool(midi_out_with(data, tulip_send_usb_midi_out));
+}
+
+STATIC MP_DEFINE_CONST_FUN_OBJ_1(tulip_usb_midi_out_obj, tulip_usb_midi_out);
+
+// tulip.trs_midi_out(data): TRS MIDI jack only (Desktop/Web: the host MIDI out)
+STATIC mp_obj_t tulip_trs_midi_out(mp_obj_t data) {
+    midi_out_with(data, send_trs);
+    return mp_const_none;
+}
+
+STATIC MP_DEFINE_CONST_FUN_OBJ_1(tulip_trs_midi_out_obj, tulip_trs_midi_out);
+
+// tulip.usb_midi_to_synth([enabled]) -> bool. Whether USB host MIDI in drives
+// AMY (internal synth, CC mappings, program change, clock) and midi.py's default
+// callback, like TRS does. Default True. False: USB MIDI only reaches your own
+// Python callbacks / tulip.midi_in().
+extern volatile bool tulip_usb_midi_to_synth;
+STATIC mp_obj_t tulip_usb_midi_to_synth_fn(size_t n_args, const mp_obj_t *args) {
+    if(n_args > 0) tulip_usb_midi_to_synth = mp_obj_is_true(args[0]);
+    return mp_obj_new_bool(tulip_usb_midi_to_synth);
+}
+
+STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_usb_midi_to_synth_obj, 0, 1, tulip_usb_midi_to_synth_fn);
 
 
 // Send a message on the "local bus", as if it was received from physical midi in
@@ -1878,6 +1931,12 @@ STATIC const mp_rom_map_elem_t tulip_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_seq_ticks), MP_ROM_PTR(&tulip_seq_ticks_obj) },
     { MP_ROM_QSTR(MP_QSTR_midi_in), MP_ROM_PTR(&tulip_midi_in_obj) },
     { MP_ROM_QSTR(MP_QSTR_midi_out), MP_ROM_PTR(&tulip_midi_out_obj) },
+    { MP_ROM_QSTR(MP_QSTR_usb_midi_out), MP_ROM_PTR(&tulip_usb_midi_out_obj) },
+    { MP_ROM_QSTR(MP_QSTR_trs_midi_out), MP_ROM_PTR(&tulip_trs_midi_out_obj) },
+    { MP_ROM_QSTR(MP_QSTR_usb_midi_to_synth), MP_ROM_PTR(&tulip_usb_midi_to_synth_obj) },
+    { MP_ROM_QSTR(MP_QSTR_MIDI_PORT_TRS), MP_ROM_INT(0) },
+    { MP_ROM_QSTR(MP_QSTR_MIDI_PORT_USB), MP_ROM_INT(1) },
+    { MP_ROM_QSTR(MP_QSTR_MIDI_PORT_LOCAL), MP_ROM_INT(2) },
     { MP_ROM_QSTR(MP_QSTR_midi_local), MP_ROM_PTR(&tulip_midi_local_obj) },
     { MP_ROM_QSTR(MP_QSTR_cpu), MP_ROM_PTR(&tulip_cpu_obj) },
     { MP_ROM_QSTR(MP_QSTR_board), MP_ROM_PTR(&tulip_board_obj) },

@@ -628,7 +628,7 @@ Via [AMY](https://github.com/shorepine/amy), Tulip supports MIDI in and out to c
 
 You can use MIDI over serial (the 3.5mm connectors on Tulip CC) or USB as well, using the `USB-KB` connector. Note this USB is meant as a **host** connector: you can connect USB MIDI keyboards or USB MIDI interfaces to Tulip. You cannot connect Tulip directly to a computer as a "USB MIDI gadget". If you want your Tulip to control your computer, use a MIDI interface on your computer and wire Tulip's MIDI out to it. 
 
-If you have a USB MIDI adapter connected, MIDI out from Tulip will go to both USB and TRS MIDI connectors. MIDI in can come into either TRS or USB. 
+If you have a USB MIDI adapter connected, MIDI out from Tulip will go to both USB and TRS MIDI connectors. MIDI in can come into either TRS or USB. You can also [keep them separate](#separate-usb-and-trs-midi-ports). 
 
 By default, Tulip boots into AMY's live MIDI synthesizer mode. Any note-ons, note-offs, program changes or pitch bend messages will be processed automatically with polyphony and voice stealing, and Tulip will play the tones with no other user intervention needed.
 
@@ -666,6 +666,38 @@ tulip.midi_out((144,60,127)) # sends a note on message
 
 tulip.midi_local((144, 60, 127)) # send note on to local bus
 ```
+
+### Separate USB and TRS MIDI ports
+
+By default USB host MIDI and TRS MIDI are merged: `tulip.midi_out()` sends to both, MIDI in from either one plays the synth and reaches your callbacks, and you can't tell them apart. If you have, say, a USB pad controller for your own app alongside a TRS MIDI network, you can split them:
+
+```python
+# Output to one port only
+tulip.usb_midi_out((0x96, 0, 5))    # USB host MIDI device only, e.g. pad LED feedback.
+                                    # Returns False if no USB MIDI device is connected.
+tulip.trs_midi_out((144, 60, 127))  # TRS MIDI jack only
+tulip.midi_out((144, 60, 127))      # both, as before
+
+# Know where incoming MIDI came from
+def cb(m, port):
+    if port == midi.USB:
+        print("from the USB controller", m)
+    elif port == midi.TRS:
+        print("from the TRS MIDI network", m)
+    # midi.LOCAL: sent by tulip.midi_local()
+
+midi.add_callback(cb, with_port=True)   # called as cb(message, port)
+
+# Stop USB MIDI from playing the internal synth
+tulip.usb_midi_to_synth(False)  # USB MIDI now only reaches your callbacks
+tulip.usb_midi_to_synth()       # -> False; True (the default) restores merged behaviour
+```
+
+With `tulip.usb_midi_to_synth(False)`, incoming USB MIDI skips AMY entirely: no synth notes, program changes, `midi.config` CC mappings, arpeggiator, or clock/transport sync. It still reaches every callback, and `tulip.midi_in()`. TRS MIDI is unaffected. USB sysex is still parsed, so AMY-over-SYSEX and `midi.sysex_callback` keep working.
+
+At a lower level, `tulip.midi_in(True)` returns `(message, port)` instead of just the message, and `tulip.sysex_in(True)` returns `(sysex, port)`. The port values are `tulip.MIDI_PORT_TRS` (0), `tulip.MIDI_PORT_USB` (1) and `tulip.MIDI_PORT_LOCAL` (2), the same as `midi.TRS`, `midi.USB` and `midi.LOCAL`.
+
+USB host MIDI only exists on Tulip CC. On Tulip Desktop and Tulip Web, all MIDI in reports as `TRS` (the selected MIDI port; on Tulip Web, `tulip.midi_local()` messages too), `tulip.trs_midi_out()` sends to the selected MIDI out, and `tulip.usb_midi_out()` does nothing and returns `False`.
 
 ### MIDI Realtime Clock Sync (`F8`/`FA`/`FC`)
 
