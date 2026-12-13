@@ -703,14 +703,19 @@ def _reset_sketch_midi_callbacks():
     midi.midi_event_cb on Tulip -- are in every snapshot and are kept.
     """
     global _pre_sketch_midi_callbacks, _pre_sketch_sysex_callback
+    # Both callback sets: plain fn(message) and add_callback(fn, with_port=True)
+    registries = [midi.MIDI_CALLBACKS]
+    if hasattr(midi, "MIDI_PORT_CALLBACKS"):
+        registries.append(midi.MIDI_PORT_CALLBACKS)
     if _pre_sketch_midi_callbacks is not None:
-        for fn in list(midi.MIDI_CALLBACKS):
-            if fn not in _pre_sketch_midi_callbacks:
-                midi.MIDI_CALLBACKS.discard(fn)
-        for fn in _pre_sketch_midi_callbacks:
-            midi.MIDI_CALLBACKS.add(fn)
+        for reg, snapshot in zip(registries, _pre_sketch_midi_callbacks):
+            for fn in list(reg):
+                if fn not in snapshot:
+                    reg.discard(fn)
+            for fn in snapshot:
+                reg.add(fn)
         midi.sysex_callback = _pre_sketch_sysex_callback
-    _pre_sketch_midi_callbacks = set(midi.MIDI_CALLBACKS)
+    _pre_sketch_midi_callbacks = [set(reg) for reg in registries]
     _pre_sketch_sysex_callback = midi.sysex_callback
 
 

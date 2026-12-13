@@ -203,6 +203,18 @@ uint8_t mouse_buttons[3];
 // See Table 4-1 in the MIDI 1.0 spec at usb.org.
 //
 
+// From amy/src/amy_midi.h
+#define AMY_MIDI_PORT_USB 1
+extern void convert_midi_bytes_to_messages_port(uint8_t * data, size_t len, uint8_t usb, uint8_t port);
+
+// One USB-MIDI event packet in. Strip the first byte (cable number + code
+// index); the rest is the MIDI message, which AMY parses tagged as the USB
+// port -- so tulip.usb_midi_to_synth(False) can keep it off the synth and
+// Python sees which port it came from.
+static void usb_midi_packet_in(uint8_t *pkt) {
+    convert_midi_bytes_to_messages_port(pkt + 1, 3, 1, AMY_MIDI_PORT_USB);
+}
+
 static void midi_transfer_cb(usb_transfer_t *transfer) {
     //fprintf(stderr, "**midi_transfer_cb context: %p, num_bytes %d\n", transfer->context, transfer->actual_num_bytes);
     if (Device_Handle_midi == transfer->device_handle) {
@@ -213,9 +225,7 @@ static void midi_transfer_cb(usb_transfer_t *transfer) {
                 if ((p[i] + p[i + 1] + p[i + 2] + p[i + 3]) == 0) break;
                 //DBGPRINTF4("midi: %02x %02x %02x %02x\n",
                 //            p[i], p[i + 1], p[i + 2], p[i + 3]);
-                // Strip the first byte which is the USB-MIDI virtual wire ID,
-                // rest is MIDI message (at least for 3-byte messages).
-                if(tulip_ready) convert_midi_bytes_to_messages(p + i + 1, 3,1);
+                if(tulip_ready) usb_midi_packet_in(p + i);
             }
             esp_err_t err = usb_host_transfer_submit(transfer);
             if (err != ESP_OK) {

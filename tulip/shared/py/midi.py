@@ -282,13 +282,27 @@ def midi_event_cb(midi_message):
 
 
 MIDI_CALLBACKS = set()
+# Callbacks added with with_port=True: called as fn(message, port)
+MIDI_PORT_CALLBACKS = set()
 
-# Add a midi callback and return a slot number
-def add_callback(fn):
-    MIDI_CALLBACKS.add(fn)
+# MIDI ports, as passed to with_port callbacks (same values as tulip.MIDI_PORT_*)
+TRS = 0    # the TRS MIDI jack (on Tulip Desktop / Web: the selected MIDI input)
+USB = 1    # USB MIDI: a USB MIDI device plugged into Tulip CC, or the computer
+           # AMYboard is plugged into
+LOCAL = 2  # sent by tulip.midi_local()
+
+# Add a midi callback. fn(message) gets every incoming MIDI message (bytes).
+# With with_port=True it is called as fn(message, port) instead, port being
+# midi.TRS, midi.USB or midi.LOCAL, so you can tell a USB controller apart
+# (or a computer) apart from your TRS MIDI network.
+def add_callback(fn, with_port=False):
+    (MIDI_PORT_CALLBACKS if with_port else MIDI_CALLBACKS).add(fn)
 
 def remove_callback(fn):
-    MIDI_CALLBACKS.remove(fn)
+    if fn in MIDI_PORT_CALLBACKS:
+        MIDI_PORT_CALLBACKS.remove(fn)
+    else:
+        MIDI_CALLBACKS.remove(fn)
 
 def start_default_callback():
     add_callback(midi_event_cb)
@@ -305,13 +319,21 @@ def c_fired_midi_event(is_sysex):
             s = tulip.sysex_in()
             sysex_callback(s)
 
-    m = tulip.midi_in()
-    while m is not None and len(m) > 0:
+    # With tulip.usb_midi_to_synth(False), USB MIDI doesn't drive midi.py's own
+    # synth handling (program change, arpeggiator, global CC bindings) either.
+    usb_to_synth = tulip.usb_midi_to_synth()
+    mp = tulip.midi_in(True)
+    while mp is not None and len(mp[0]) > 0:
+        m, port = mp
         # call the other callbacks
         for c in MIDI_CALLBACKS:
+            if c is midi_event_cb and port == USB and not usb_to_synth:
+                continue
             c(m)
+        for c in MIDI_PORT_CALLBACKS:
+            c(m, port)
 
-        m = tulip.midi_in()
+        mp = tulip.midi_in(True)
 
 # Resets AMY timebase and plays the bleep
 def startup_bleep():

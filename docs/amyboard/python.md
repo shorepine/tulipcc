@@ -293,6 +293,28 @@ tulip.midi_out([0x80, 60, 0])    # note off, channel 1, note 60
 tulip.midi_out([0xB0, 74, 64])   # control change, channel 1, CC 74 = 64
 ```
 
+To send to just one of them, use `tulip.usb_midi_out()` (the computer AMYboard's USB is plugged into) or `tulip.trs_midi_out()` (the MIDI out jack). This is handy when AMYboard is talking to a DAW over USB and to other gear over TRS at the same time.
+
+### Keeping USB and TRS MIDI apart
+
+By default, MIDI in from USB and from the TRS jack is merged: both play AMYboard's synth and reach your callbacks the same way. To tell them apart, register a callback with `with_port=True`. It is called with the port as well:
+
+```python
+import midi, tulip
+
+def on_midi(m, port):
+    if port == midi.USB:      # from the computer
+        print("USB", m)
+    elif port == midi.TRS:    # from the MIDI in jack
+        print("TRS", m)
+
+midi.add_callback(on_midi, with_port=True)
+
+tulip.usb_midi_to_synth(False)  # USB MIDI no longer plays the synth; it only reaches callbacks
+```
+
+With `tulip.usb_midi_to_synth(False)`, incoming USB MIDI skips the synth, MIDI mappings, program change, clock and transport. TRS is unaffected. The AMYboard Web editor keeps working, because AMY-over-sysex commands are always obeyed. `tulip.usb_midi_to_synth(True)` restores the default.
+
 For musically-timed output, let AMY send the MIDI for you. Set an oscillator's `wave` to `amy.AMY_MIDI`: instead of making a sound, that osc emits a MIDI note on/off whenever it receives a note. Because it's an ordinary osc, you can drive it from AMY's sequencer to get sample-accurate MIDI output that stays locked to AMY's tempo — for example, a pattern that plays an external synth:
 
 ```python
