@@ -18,6 +18,8 @@ state = {"usb_to_synth": True}
 tulip = mock.MagicMock(name="tulip")
 tulip.midi_in = lambda with_port=False: (queue.pop(0) if with_port else queue.pop(0)[0]) if queue else None
 tulip.usb_midi_to_synth = lambda *a: state["usb_to_synth"]
+sysex_queue = []
+tulip.sysex_in = lambda with_port=False: (sysex_queue.pop(0) if with_port else sysex_queue.pop(0)[0]) if sysex_queue else None
 sys.modules["tulip"] = tulip
 
 import midi
@@ -72,5 +74,35 @@ try:
     check(False, "remove_callback of an unregistered fn raises KeyError")
 except KeyError:
     check(True, "remove_callback of an unregistered fn raises KeyError")
+
+# Sysex: midi.sysex_callback gets fn(sysex); set_sysex_callback(fn, with_port=True)
+# gets fn(sysex, port).
+SYSEX = b"\xf0\x7e\x00\x06\x02\x47\xf7"
+sysex_seen = []
+def fire_sysex(item):
+    sysex_seen.clear()
+    sysex_queue.append(item)
+    midi.c_fired_midi_event(True)
+
+midi.sysex_callback = lambda s: sysex_seen.append(bytes(s))
+fire_sysex((SYSEX, USB))
+check(sysex_seen == [SYSEX], "midi.sysex_callback = fn still gets fn(sysex)")
+
+midi.set_sysex_callback(lambda s, p: sysex_seen.append((bytes(s), p)), with_port=True)
+check(midi.sysex_callback is None, "set_sysex_callback(with_port=True) replaces the plain sysex callback")
+fire_sysex((SYSEX, USB))
+check(sysex_seen == [(SYSEX, USB)], "set_sysex_callback(fn, with_port=True) gets fn(sysex, port) for USB")
+fire_sysex((SYSEX, TRS))
+check(sysex_seen == [(SYSEX, TRS)], "set_sysex_callback(fn, with_port=True) gets fn(sysex, port) for TRS")
+
+midi.set_sysex_callback(lambda s: sysex_seen.append(bytes(s)))
+check(midi.sysex_port_callback is None, "set_sysex_callback(fn) replaces the with_port sysex callback")
+fire_sysex((SYSEX, TRS))
+check(sysex_seen == [SYSEX], "set_sysex_callback(fn) gets fn(sysex)")
+
+midi.set_sysex_callback(None)
+fire_sysex((SYSEX, TRS))
+check(sysex_seen == [] and sysex_queue == [(SYSEX, TRS)], "no sysex callback: sysex is left unread")
+sysex_queue.clear()
 
 sys.exit(1 if failures else 0)

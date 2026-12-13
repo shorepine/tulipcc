@@ -543,6 +543,7 @@ _sketch_seq = None  # Keep reference to prevent GC
 # _reset_sketch_midi_callbacks().
 _pre_sketch_midi_callbacks = None
 _pre_sketch_sysex_callback = None
+_pre_sketch_sysex_port_callback = None
 
 # Cap on the traceback text we ship in a single 'X' sysex frame. One sysex
 # frame is reliably delivered over Web MIDI up to ~768 raw bytes (see
@@ -691,7 +692,8 @@ def run_sketch():
 
 
 def _reset_sketch_midi_callbacks():
-    """Undo the previous sketch's midi.add_callback() / midi.sysex_callback.
+    """Undo the previous sketch's midi.add_callback() / midi.sysex_callback /
+    midi.set_sysex_callback().
 
     Re-importing sketch.py doesn't remove the callbacks the old module
     registered: they stay in midi.MIDI_CALLBACKS, bound to the old module's
@@ -702,7 +704,7 @@ def _reset_sketch_midi_callbacks():
     registered before the first sketch ran -- the firmware's own, e.g.
     midi.midi_event_cb on Tulip -- are in every snapshot and are kept.
     """
-    global _pre_sketch_midi_callbacks, _pre_sketch_sysex_callback
+    global _pre_sketch_midi_callbacks, _pre_sketch_sysex_callback, _pre_sketch_sysex_port_callback
     # Both callback sets: plain fn(message) and add_callback(fn, with_port=True)
     registries = [midi.MIDI_CALLBACKS]
     if hasattr(midi, "MIDI_PORT_CALLBACKS"):
@@ -715,8 +717,11 @@ def _reset_sketch_midi_callbacks():
             for fn in snapshot:
                 reg.add(fn)
         midi.sysex_callback = _pre_sketch_sysex_callback
+        if hasattr(midi, "sysex_port_callback"):
+            midi.sysex_port_callback = _pre_sketch_sysex_port_callback
     _pre_sketch_midi_callbacks = [set(reg) for reg in registries]
     _pre_sketch_sysex_callback = midi.sysex_callback
+    _pre_sketch_sysex_port_callback = getattr(midi, "sysex_port_callback", None)
 
 
 def _start_sketch_loop(loop_fn):

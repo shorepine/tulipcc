@@ -22,6 +22,7 @@ midi = types.ModuleType("midi")
 midi.MIDI_CALLBACKS = set()
 midi.MIDI_PORT_CALLBACKS = set()
 midi.sysex_callback = None
+midi.sysex_port_callback = None
 midi.add_callback = lambda fn, with_port=False: (midi.MIDI_PORT_CALLBACKS if with_port else midi.MIDI_CALLBACKS).add(fn)
 midi.remove_callback = lambda fn: midi.MIDI_CALLBACKS.remove(fn)
 sys.modules["midi"] = midi
@@ -51,6 +52,12 @@ import midi
 midi.remove_callback(midi.SYSTEM_CB)
 """
 SKETCH_EMPTY = "x = 1\n"
+SKETCH_SYSEX_PORT = """
+import midi
+def on_sysex_port(s, port):
+    pass
+midi.sysex_port_callback = on_sysex_port
+"""
 SKETCH_PORT_CB = """
 import midi
 def on_midi_port(m, port):
@@ -123,6 +130,15 @@ check(next(iter(midi.MIDI_PORT_CALLBACKS)) is sys.modules["sketch"].on_midi_port
 write_sketch(SKETCH_EMPTY)
 amyboard.restart_sketch()
 check(midi.MIDI_PORT_CALLBACKS == set(), "switching sketches removes the old with_port callback")
+
+# A with_port sysex callback (midi.set_sysex_callback(fn, with_port=True))
+# is cleared on restart too.
+write_sketch(SKETCH_SYSEX_PORT)
+amyboard.restart_sketch()
+check(midi.sysex_port_callback is sys.modules["sketch"].on_sysex_port, "sysex_port_callback set by sketch")
+write_sketch(SKETCH_EMPTY)
+amyboard.restart_sketch()
+check(midi.sysex_port_callback is None, "old sketch's sysex_port_callback cleared")
 
 if failures:
     print("\n%d FAILED" % len(failures))
