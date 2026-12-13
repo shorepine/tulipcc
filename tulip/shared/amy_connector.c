@@ -1,3 +1,4 @@
+// HWCI bench test after the Dec 2026 USB rewiring. DO NOT MERGE.
 // amy_connector.c
 // all the stuff that connects Tulip to AMY
 // like MIDI queue -> python
