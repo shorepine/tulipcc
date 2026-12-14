@@ -279,6 +279,8 @@ def my_sysex_callback(payload):
 midi.sysex_callback = my_sysex_callback
 ```
 
+`midi.set_sysex_callback(fn, with_port=True)` calls `fn(payload, port)` instead, so you can tell which port it came from (see [Keeping USB and TRS MIDI apart](#keeping-usb-and-trs-midi-apart)).
+
 ### Sending MIDI out
 
 There are two ways to send MIDI out of AMYboard.
@@ -309,6 +311,11 @@ def on_midi(m, port):
         print("TRS", m)
 
 midi.add_callback(on_midi, with_port=True)
+
+def on_sysex(payload, port):
+    print("sysex from", "USB" if port == midi.USB else "TRS", payload.hex())
+
+midi.set_sysex_callback(on_sysex, with_port=True)  # sysex, with the port too
 
 tulip.usb_midi_to_synth(False)  # USB MIDI no longer plays the synth; it only reaches callbacks
 ```

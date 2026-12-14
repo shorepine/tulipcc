@@ -688,12 +688,18 @@ def cb(m, port):
 
 midi.add_callback(cb, with_port=True)   # called as cb(message, port)
 
+# Same for sysex
+def scb(sysex, port):
+    print("sysex from", "USB" if port == midi.USB else "TRS", sysex)
+
+midi.set_sysex_callback(scb, with_port=True)   # called as scb(sysex, port)
+
 # Stop USB MIDI from playing the internal synth
 tulip.usb_midi_to_synth(False)  # USB MIDI now only reaches your callbacks
 tulip.usb_midi_to_synth()       # -> False; True (the default) restores merged behaviour
 ```
 
-With `tulip.usb_midi_to_synth(False)`, incoming USB MIDI doesn't drive AMY: no synth notes, program changes, `midi.config` CC mappings, arpeggiator, or clock/transport sync. It still reaches every callback, and `tulip.midi_in()`. TRS MIDI is unaffected. USB sysex is still parsed, so AMY-over-SYSEX and `midi.sysex_callback` keep working.
+With `tulip.usb_midi_to_synth(False)`, incoming USB MIDI doesn't drive AMY: no synth notes, program changes, `midi.config` CC mappings, arpeggiator, or clock/transport sync. It still reaches every callback, and `tulip.midi_in()`. TRS MIDI is unaffected. USB sysex is still parsed, so AMY-over-SYSEX and sysex callbacks keep working.
 
 At a lower level, `tulip.midi_in(True)` returns `(message, port)` instead of just the message, and `tulip.sysex_in(True)` returns `(sysex, port)`. The port values are `tulip.MIDI_PORT_TRS` (0), `tulip.MIDI_PORT_USB` (1) and `tulip.MIDI_PORT_LOCAL` (2), the same as `midi.TRS`, `midi.USB` and `midi.LOCAL`.
 
@@ -735,7 +741,9 @@ midi.sysex_callback = scb
 
 Then, any MIDI SYSEX message will call this function with the `message` as the parameter. We limit SYSEX messages to 16KB at a time. 
 
-If you do not set a `sysex_callback`, we will not parse any SYSEX messages other than AMY-over-SYSEX. Your `midi_in` function will never receive SYSEX messages.
+To also know which port a sysex came from, use `midi.set_sysex_callback(fn, with_port=True)`. It calls `fn(message, port)`, with `port` being `midi.TRS`, `midi.USB` or `midi.LOCAL`, just like `midi.add_callback(fn, with_port=True)`. There is one sysex callback at a time: `midi.set_sysex_callback(fn)` sets a plain `fn(message)` one (the same as `midi.sysex_callback = fn`), and `midi.set_sysex_callback(None)` clears it.
+
+If you do not set a sysex callback, we will not parse any SYSEX messages other than AMY-over-SYSEX. Your `midi_in` function will never receive SYSEX messages.
 
 To send SYSEX messages, just use `midi_out` like normal: `tulip.midi_out([0xf0, 0x01, 0x02, 0x03, 0xf7])`. 
 

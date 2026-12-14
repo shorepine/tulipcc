@@ -310,14 +310,34 @@ def start_default_callback():
 def stop_default_callback():
     remove_callback(midi_event_cb)
 
+# Called as fn(sysex) for every incoming sysex message (bytes, F0 .. F7).
 sysex_callback = None
+# Called as fn(sysex, port) instead, port being midi.TRS, midi.USB or
+# midi.LOCAL. Set it with set_sysex_callback(fn, with_port=True).
+sysex_port_callback = None
+
+# Set the sysex callback. With with_port=True, fn is called as fn(sysex, port),
+# like add_callback(fn, with_port=True). Replaces any sysex callback already
+# set; set_sysex_callback(None) clears it. Assigning midi.sysex_callback
+# directly still works for fn(sysex) callbacks.
+def set_sysex_callback(fn, with_port=False):
+    global sysex_callback, sysex_port_callback
+    if with_port:
+        sysex_callback, sysex_port_callback = None, fn
+    else:
+        sysex_callback, sysex_port_callback = fn, None
 
 # The midi callback sent over from C, fires all the other ones if set.
 def c_fired_midi_event(is_sysex):
     if(is_sysex):
-        if sysex_callback is not None:
-            s = tulip.sysex_in()
-            sysex_callback(s)
+        if sysex_callback is not None or sysex_port_callback is not None:
+            sp = tulip.sysex_in(True)
+            if sp is not None:
+                s, port = sp
+                if sysex_callback is not None:
+                    sysex_callback(s)
+                if sysex_port_callback is not None:
+                    sysex_port_callback(s, port)
 
     # With tulip.usb_midi_to_synth(False), USB MIDI doesn't drive midi.py's own
     # synth handling (program change, arpeggiator, global CC bindings) either.
