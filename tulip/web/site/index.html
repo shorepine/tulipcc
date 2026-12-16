@@ -433,7 +433,8 @@ for i in range(8):
     e.preventDefault();
     var button = form.querySelector('[type=submit]');
     button.disabled = true;
-    fetch(form.action, { method: 'POST', body: new FormData(form) })
+    // URL-encoded: EmailOctopus answers a multipart body (a bare FormData) with a 415
+    fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)) })
       .then(function (r) { return r.json(); })
       .then(function (response) {
         if (!response.success) {
