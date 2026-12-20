@@ -41,7 +41,7 @@ You can add more DACs, ADCs, displays, or sensors to expand AMYboard's capabilit
 
  - **20x4 / 16x2 character LCDs with a PCF8574 I2C backpack** (e.g. the Freenove "I2C IIC LCD 2004") -- Use `amyboard.lcd()`. The Freenove 2004 works plugged straight into the 3.3V front port once its contrast pot is turned up. See [Character LCDs](lcd.md) for the pin order (count from the GND wire, not by colour) and for what to do with panels that need 5V. The `lcd_status` sketch shows the patch name, filter and last note on one.
 
- - [**Generic SH1107 128x128 OLED displays (I2C)**](https://www.amazon.com/HiLetgo-SH1107-128x128-Display-Module/dp/B0CFF17DGH/) -- Many available generic displays based on the SH1107 or SSD1327 will work out of the box on AMYboard.
+ - [**Generic SH1107 128x128 OLED displays (I2C)**](https://www.amazon.com/HiLetgo-SH1107-128x128-Display-Module/dp/B0CFF17DGH/) -- Many available generic displays based on the SH1107 or SSD1327 will work out of the box on AMYboard. If one goes dark when you add encoders or other I2C accessories, [see the FAQ](faq.md#my-generic-sh1107-oled-stops-working-when-i-add-encoders-or-other-i2c-accessories): the common `GME128128-01-IIC` board needs two resistors shorted.
    
 ```python
 import amyboard

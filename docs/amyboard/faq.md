@@ -100,7 +100,23 @@ For large files, it's convenient to write an SD card on your computer, then phys
 
 Out of the box our firmware supports **SH1107** and **SSD1327** OLEDs. The Adafruit 128×128 monochrome OLED ([#4741](https://www.adafruit.com/product/4741)) is an SSD1327 and works great -- by default the AMY version number shows on it at boot, so you know right away it's wired correctly.
 
-**If the Adafruit display is out of stock**, any **SH1107 128×128** OLED works -- community members have sourced the same panel from **Pimoroni** and **Mouser**. Non-Adafruit ones usually come with a bare 4-pin header instead of a JST/STEMMA socket, so you'll need a **Dupont-to-Grove/STEMMA** cable to connect it (only the Adafruit part is JST-to-JST).
+**If the Adafruit display is out of stock**, an **SH1107 128×128** OLED works too (but see the next question if you plan to add encoders or other I2C accessories) -- community members have sourced the same panel from **Pimoroni** and **Mouser**. Non-Adafruit ones usually come with a bare 4-pin header instead of a JST/STEMMA socket, so you'll need a **Dupont-to-Grove/STEMMA** cable to connect it (only the Adafruit part is JST-to-JST).
+
+### My generic SH1107 OLED stops working when I add encoders or other I2C accessories
+
+This is a design fault on one common display board, not a power or address problem. The generic 1.5" 128×128 SH1107 OLED sold under many names (AliExpress, HiLetgo and others), with **`GME128128-01-IIC VER:2.0`** printed on the back, has two 1K resistors, **R26** and **R27**, in series with its SDA and SCL lines. With those in the way the display can't pull the I2C bus low firmly enough once other devices add their pull-ups.
+
+The symptoms:
+
+- The OLED works on its own, or with one accessory, and goes dark as you add more.
+- The other accessories keep working and still show up in `amyboard.scan_i2c()`. The OLED may or may not.
+- It may light on some power-ups and not others.
+
+**The fix is to short across R26 and R27.** Either replace each with a 0 ohm resistor, or leave them in place and solder a strand of fine bare wire across the top of each one, as in this photo from community member dyonisth:
+
+<img src="img/oled_gme128128_r26_r27_shunts.jpg" width=500>
+
+The resistors sit next to the pads marked `L-SDA`, near the 4-pin header. With them shorted, people have run this display alongside a dozen or more encoders. We've only had this reported for this board.
 
 ### My SSD1306 / off-brand OLED doesn't light up
 
