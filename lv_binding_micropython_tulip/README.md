@@ -192,7 +192,7 @@ So the location for MicroPython drivers is https://github.com/lvgl/lv_binding_mi
 
 LVGL requires an Event Loop to re-draw the screen, handle user input etc.
 The default Event Loop is implement in [lv_utils.py](https://github.com/lvgl/lv_binding_micropython/blob/master/lib/lv_utils.py) which uses MicroPython Timer to schedule calls to LVGL.
-It also supports running the Event Loop in [uasyncio](https://docs.micropython.org/en/latest/library/uasyncio.html) if needed.  
+It also supports running the Event Loop in [uasyncio](https://docs.micropython.org/en/latest/library/asyncio.html) if needed.  
 Some drivers start the event loop automatically if it doesn't already run. To configure the event loop for these drivers, just initialize the event loop before registering the driver.  
 LVGL native drivers, such as the SDL driver, do not start the event loop. You must start the event loop explicitly otherwise screen will not refresh.
 
