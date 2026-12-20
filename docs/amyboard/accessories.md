@@ -292,7 +292,7 @@ x, y, btn = m5joy.get()
 These units pair well with AMYboard's CV outputs for driving modular gear, or for reading sensors. See [Modular Synth Setup](modular.md) for more on CV.
 
  - ![Mabee DAC GP8413](img/accessory_mabee_dac.jpg)  
-   [**Mabee DAC (GP8413, dual channel up to 10V)**](https://www.makerfabs.com/mabee-dac-gp8413.html) -- Two CV outputs per unit, up to four units (8 channels) on one bus by changing the address jumpers.
+   [**Mabee DAC (GP8413, dual channel up to 10V)**](https://www.makerfabs.com/mabee-dac-gp8413.html) -- Two CV outputs per unit. Several units share the bus once each has its own address.
 
 ```python
 import mabeedac
@@ -302,8 +302,23 @@ mabeedac.set(5.0, channel=0)
 mabeedac.set(2.5, channel=1)
 ```
 
+   **More than one DAC.** Channels 0 and 1 are the first unit, 2 and 3 the second, and so on. On AMYboard the units are expected at these addresses, in this order:
+
+   | Channels | Address | A0 | A1 | A2 |
+   |----------|---------|----|----|----|
+   | 0, 1     | 0x59 (as shipped) | high | low | low |
+   | 2, 3     | 0x5A | low  | high | low |
+   | 4, 5     | 0x5B | high | high | low |
+   | 6, 7     | 0x5C | low  | low  | high |
+
+   0x5D, 0x5E and 0x5F follow the same pattern (address = 0x58 + A0 + 2×A1 + 4×A2), for up to seven units. To use other addresses, list them yourself: `mabeedac.addrs = (0x59, 0x5B, 0x5D, 0x5F)` needs only solder bridges added, with nothing removed.
+
+   **Never set an external DAC to 0x58 on an AMYboard.** That is the address of AMYboard's own CV output DAC, which is the same chip, so the two would answer together. `mabeedac` leaves 0x58 out on AMYboard for that reason.
+
+   The address is set by solder straps on the back of the board. On the Mabee DAC V1.1 [schematic](https://github.com/Makerfabs/Mabee/tree/main/Mabee_DAC_GP8413/hardware), A0 is held high by R3 (fitted), with an empty R4 footprint to ground; A1 and A2 are held low by R11 and R13, with empty R5 and R12 footprints to the supply pin. Bridge R5 to set A1 high, or R12 to set A2 high; for A0 low, remove R3 and bridge R4. Check the result with `amyboard.scan_i2c()`, which lists each DAC it finds. Connect accessories with the AMYboard powered off.
+
  - ![M5Stack DAC2 Unit](img/accessory_m5_dac2.jpg)  
-   [**M5Stack DAC2 Unit (GP8413, dual channel up to 10V)**](https://shop.m5stack.com/products/dac-2-i2c-unit-gp8413) -- Same chip as the Mabee DAC, in an M5 enclosure.
+   [**M5Stack DAC2 Unit (GP8413, dual channel up to 10V)**](https://shop.m5stack.com/products/dac-2-i2c-unit-gp8413) -- Same chip as the Mabee DAC, in an M5 enclosure. Channels and addresses work as for the Mabee DAC above, including keeping it off 0x58.
 
 ```python
 import m5dac2

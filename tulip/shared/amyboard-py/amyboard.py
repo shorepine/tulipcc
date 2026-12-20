@@ -1295,6 +1295,13 @@ _KNOWN_I2C_ADDRS = {
     0x48: "ADS1015 CV input ADC",
     0x58: "GP8413 CV output DAC",
     0x3F: "I2C character LCD (PCF8574A)",
+    0x59: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
+    0x5A: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
+    0x5B: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
+    0x5C: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
+    0x5D: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
+    0x5E: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
+    0x5F: "GP8413 DAC accessory (Mabee DAC / M5 DAC2)",
 }
 
 # Fixed per-device config. seesaw / button_pins / neopixel_pin only apply to the
