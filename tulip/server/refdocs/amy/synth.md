@@ -134,6 +134,8 @@ So you can do:
 >>> amy.send(synth=0, num_voices=1, patch=1024)
 >>> amy.send(synth=0, vel=2, note=50)
 ```
+A stored patch is kept as wire code and loaded the same way as a built-in one, so it can hold anything a built-in patch can.  Effects such as `chorus` or `volume` sent with `patch=` are stored too, and apply to the bus of whichever synth loads the patch, unless the command names a `bus`.  A `patch_string` that sets a number of voices (`iv`) limits the synth to that many, as the drum kits do, but can't give it more than `num_voices` asked for.
+
 AMY infers the number of oscs needed for the patch from the cumulated commands. If you store a new patch over an old one, that old memory is freed and re-allocated. (We rely on `malloc` for all of this.)
 
 #### Loading DX7 sysex (.SYX) files as user patches
@@ -277,6 +279,7 @@ Oscillators will not become audible until a `velocity` over 0 is set for the osc
  - `duty` controls interpolation position across the 64 waveform cycles within one wavetable preset.
  - Internally each cycle is 256 samples; full table length is typically 16384 samples (64 complete cycles).
  - You can load new wavetables using `load_sample` and use your new preset number. Ensure they are 16,384 samples long. Find more on [waveeditonline.com](http://waveeditonline.com).
+ - `disk_sample` works too: a mono WAV of 2 to 64 whole 256-sample cycles is loaded into RAM instead of streamed, so it plays as a wavetable. `WAVETABLE` is silent on any other `disk_sample` file, and logs why.
  - A table plays one 256-sample cycle at every pitch, so a cycle drawn with overtones to the 127th folds above about F3. `wavetable_ladder=preset` (`zW<preset>`, or `pcm_wavetable_ladder_build(preset)` from C) makes four band-limited copies of a preset's table, cut at 63, 31, 15 and 7 harmonics, and the preset then plays as a set of tables picked by pitch the way the saw is: a note reads the finest table that does not fold at its pitch, the base below about F3, and a unison group picks for its sharpest copy. Build them once the table has loaded (a 64-frame table takes about 90 ms on a 240 MHz ESP32-S3, measured at -O2 with LTO, on the thread that parses the message or calls the function, which should not be the audio thread) and again after rewriting the table; the copies take four times the table's RAM. `wavetable_ladder=(preset, 0)` (`zW<preset>,0`, `pcm_wavetable_ladder_free(preset)`), unloading the preset or loading new data on its number drops them, and the next block plays from the base table. With no ladder built, nothing changes.
 
 ### Unison
