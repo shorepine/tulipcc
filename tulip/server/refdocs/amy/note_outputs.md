@@ -87,10 +87,15 @@ host with more.
 
 The hook is called from the render thread as the note event is applied,
 so it lands at block resolution rather than at whatever rate the host
-polls — keep it to a register write or a mailbox post.
+polls — keep it to a register write or a mailbox post. AMY's queue lock is
+held while a note calls it, so it must not add events. A `CV_GATE` note
+scheduled for later (a `time`, `latency_ms` or `synth_delay`) goes out when
+it plays, not when it is sent.
 
 **`MIDI_OUT` needs no hook.** `midi_out()` already reaches every port a
-host has wired up.
+host has wired up. A `MIDI_OUT` note goes out when it is sent, even one
+scheduled for later, because `midi_out()` cannot run on the audio thread
+on every host: the web AudioWorklet cannot reach the WebMIDI device.
 
 ## What a note does
 
@@ -185,6 +190,9 @@ still names it.
   port — CCs, program changes — verbatim, with no rewriting of the
   status byte. Arguably a top-level command rather than a synth
   property, since "put these bytes on the MIDI port" needs no synth.
+- **`MIDI_OUT` notes scheduled for later go out when sent.** Sending them
+  at play time needs a queue flushed off the audio thread, as
+  `midi_clock_out_flush` does for MIDI clock on web.
 - **`iG` applies on parse**, like `ig`, so it is not captured into a
   patch and does not respect `ticks=`. Configuration rather than
   performance, so it has not mattered yet.
