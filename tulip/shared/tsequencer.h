@@ -45,6 +45,10 @@ void tulip_amy_sequencer_hook(uint32_t tick_count);
 #define TSEQ_MIDI_PPQ 24  // MIDI clocks per quarter note
 // Point AMY's hooks at the sequencer.  Call on the config before amy_start().
 void tsequencer_install(amy_config_t *config);
+// AMY's message hook (takes 'H') and z-command hook (takes zY and zC), for
+// the caller to chain with its own.
+bool tseq_message_hook(char *message, bool from_sysex);
+uint16_t tseq_wire_command_hook(char *arg);
 uint32_t tseq_ticks(void);
 // Store a wire message (no leading 'H').  With a tag, events ACCUMULATE on it;
 // tick and period both 0 clears the tag.  Without one it cannot be addressed

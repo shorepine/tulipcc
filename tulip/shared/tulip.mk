@@ -51,6 +51,7 @@ EXTMOD_SRC_C += $(addprefix $(TULIP_EXTMOD_DIR)/, \
 	amy_connector.c \
 	lodepng.c \
 	tsequencer.c \
+	amyboard_link.c \
 	lvgl_u8g2.c \
 	)
 

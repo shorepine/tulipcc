@@ -144,7 +144,7 @@ CFLAGS += -DAMY_NO_MINIAUDIO
 # Tulip modules — the minimal AMYboard set (per tulip/amyboardweb/Makefile),
 # no display/LVGL/editor/keyscan.
 EXTMOD_SRC_C += $(addprefix ../shared/, \
-	modtulip.c polyfills.c help.c tulip_helpers.c tsequencer.c amy_connector.c )
+	modtulip.c polyfills.c help.c tulip_helpers.c tsequencer.c amyboard_link.c amy_connector.c )
 
 SRC_C += \
 	src/mp_embed.c \

@@ -477,7 +477,7 @@ static void tseq_midi_realtime(uint8_t byte, uint8_t port) {
 
 // AMY's message hook: H<tick>[,<period>[,<tag>]] and then the message to
 // store, claimed only as the first command of a message.
-static bool tseq_message_hook(char *message, bool from_sysex) {
+bool tseq_message_hook(char *message, bool from_sysex) {
     (void)from_sysex;
     if (message[0] != 'H') return false;
     uint32_t v[3] = {0, 0, 0};
@@ -496,7 +496,7 @@ static bool tseq_message_hook(char *message, bool from_sysex) {
 }
 
 // AMY's z-command hook: zY<0|1> transport, zC<mode> MIDI clock sync.
-static uint16_t tseq_wire_command_hook(char *arg) {
+uint16_t tseq_wire_command_hook(char *arg) {
     if (arg[0] != 'Y' && arg[0] != 'C') return 0;
     char *end = arg + 1;
     long v = strtol(arg + 1, &end, 10);
@@ -524,8 +524,8 @@ void tsequencer_install(amy_config_t *config) {
     next_tick_us = 0;
     last_now_us = 0;
     config->amy_external_block_start_hook = tseq_block_start;
-    config->amy_external_message_hook = tseq_message_hook;
-    config->amy_external_wire_command_hook = tseq_wire_command_hook;
+    // The message and z-command hooks are shared with the editor link, so
+    // the caller chains them: tulip_message_hook() in amy_connector.c.
     config->amy_external_reset_hook = tseq_reset_hook;
     config->amy_external_midi_realtime_hook = tseq_midi_realtime;
 }
