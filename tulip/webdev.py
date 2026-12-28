@@ -95,7 +95,8 @@ def bootstrap_submodules():
 def build_amy_once():
     """Compile AMY for web a single time; both apps reuse amy/build/."""
     print("[webdev] Building AMY for web once (make web) …")
-    subprocess.run(["make", "web"], cwd=AMY_DIR, check=True)
+    # AMY plus Tulip's sequencer: see shared/build_audio_wasm.sh.
+    subprocess.run([os.path.join(AMY_DIR, "..", "tulip", "shared", "build_audio_wasm.sh")], check=True)
 
 
 def build_app(key):
