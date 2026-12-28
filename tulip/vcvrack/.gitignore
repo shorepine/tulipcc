@@ -6,3 +6,6 @@ plugin.dylib
 plugin.so
 plugin.dll
 test/*.exe
+test/board_smoke
+test/sysex_smoke
+test/sequencer_smoke

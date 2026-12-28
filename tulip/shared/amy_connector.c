@@ -6,6 +6,7 @@
 // like alles / wifi stuff?
 
 
+#include "tsequencer.h"
 #include "polyfills.h"
 #include "py/mphal.h"
 #include "py/runtime.h"
@@ -565,8 +566,7 @@ void run_amy(uint8_t midi_out_pin) {
     amy_config.amy_external_exec_hook = mp_exec_hook;
     amy_config.amy_external_reboot_hook = mp_reboot_hook;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
-    extern void tulip_amy_sequencer_hook(uint32_t tick_count);
-    amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
+    tsequencer_install(&amy_config);   // the sequencer is ours, on AMY's hooks
 #ifdef TULIP_USER_C_DSP
     extern void tulip_bus_postprocess_hook(uint16_t bus, SAMPLE *buf, uint16_t len);
     amy_config.amy_external_bus_postprocess_hook = tulip_bus_postprocess_hook;
@@ -632,8 +632,7 @@ void run_amy(uint8_t capture_device_id, uint8_t playback_device_id) {
     amy_config_t amy_config = amy_default_config();
     amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
-    extern void tulip_amy_sequencer_hook(uint32_t tick_count);
-    amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
+    tsequencer_install(&amy_config);   // the sequencer is ours, on AMY's hooks
 #ifdef TULIP_USER_C_DSP
     extern void tulip_bus_postprocess_hook(uint16_t bus, SAMPLE *buf, uint16_t len);
     amy_config.amy_external_bus_postprocess_hook = tulip_bus_postprocess_hook;
@@ -668,8 +667,7 @@ void run_amy(void) {
     amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
     amy_config.amy_external_render_hook = external_cv_render;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
-    extern void tulip_amy_sequencer_hook(uint32_t tick_count);
-    amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
+    tsequencer_install(&amy_config);   // the sequencer is ours, on AMY's hooks
     extern float cv_input_hook(uint16_t channel);
     amy_config.amy_external_coef_hook = cv_input_hook;
     amy_config.features.default_synths = 0; // amyboard.start_amy does this
