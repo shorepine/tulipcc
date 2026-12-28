@@ -36,8 +36,8 @@ amy.send(synth=1, note_output='%d,0,2' % amy.NOTE_OUTPUT_CV_GATE)
 amy.send(synth=2, note_output='%d,1,3' % amy.NOTE_OUTPUT_CV_GATE)
 ```
 
-Everything else about those synths is unchanged. They are sequenced with
-`ticks=`, routed with `to_synth`, delayed with `synth_delay`, and they
+Everything else about those synths is unchanged. They are scheduled with
+`time=`, routed with `to_synth`, delayed with `synth_delay`, and they
 come back from `amy_dump_state`. A pattern that plays an internal
 instrument plays an external one by changing one line.
 
@@ -191,10 +191,9 @@ still names it.
   status byte. Arguably a top-level command rather than a synth
   property, since "put these bytes on the MIDI port" needs no synth.
 - **`MIDI_OUT` notes scheduled for later go out when sent.** Sending them
-  at play time needs a queue flushed off the audio thread, as
-  `midi_clock_out_flush` does for MIDI clock on web.
+  at play time needs a queue flushed off the audio thread.
 - **`iG` applies on parse**, like `ig`, so it is not captured into a
-  patch and does not respect `ticks=`. Configuration rather than
+  patch and does not respect `time=`. Configuration rather than
   performance, so it has not mattered yet.
 - **Continuous CV out** — driving a control output from an oscillator's
   *signal*, an LFO to a jack — is a different feature and still

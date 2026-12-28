@@ -43,21 +43,7 @@ For example, to send the wire message `v0f440l1` (sine wave, 440Hz, note on) to 
 
 ## Others
 
-AMY supports MIDI realtime transport for the internal sequencer, in both directions:
-
-- `0xF8` (Timing Clock): advances the sequencer from external clock input.
-- `0xFA` (Start): starts sequencer playback from tick 0 in external clock mode.
-- `0xFC` (Stop): stops sequencer playback.
-
-External realtime sync is **off by default** — AMY ignores incoming clock/start/stop and keeps its own tempo. The sync mode is set with the C API `amy_external_midi_sync(mode)`, or over the wire with `amy.send(external_midi_sync=mode)` (wire command `zC`):
-
-- `0` (default): internal clock; incoming realtime messages are ignored and none are sent.
-- `1`: **follow** — the sequencer is slaved to incoming `0xF8`/`0xFA`/`0xFC`.
-- `2`: **send** — AMY is the clock master: it sends `0xF8` at 24 PPQ derived from AMY's own `tempo` out the configured MIDI interface, plus `0xFA`/`0xFC` when the sequencer transport starts or stops (e.g. via `sequencer_run` / `zY`). Clock keeps flowing while the transport is stopped, so downstream gear stays tempo-locked and ready for the next Start.
-
-MIDI Timing Clock is 24 PPQ. AMY's sequencer runs at 48 PPQ, so AMY advances two sequencer ticks per one MIDI clock pulse in follow mode, and sends one clock pulse per two sequencer ticks in send mode.
-
-You can also start and stop the sequencer transport directly, independent of MIDI clock sync, with `amy.send(sequencer_run=1)` / `amy.send(sequencer_run=0)` (wire command `zY1` / `zY0`). 
+AMY does not act on MIDI realtime messages (`0xF8` Timing Clock, `0xFA` Start, `0xFB` Continue, `0xFC` Stop) and does not send MIDI clock: both were part of its sequencer, which now belongs to the program hosting AMY. Start, Continue and Stop are still passed to your `amy_external_midi_input_hook` like any other message, and all four reach `amy_external_midi_realtime_hook`, which is where a host's sequencer reads clock. A host that wants to send clock writes the bytes with `midi_out()`.
 
 ## Sending MIDI out
 
@@ -71,19 +57,19 @@ amy.send(osc=0, note=60, vel=0)      # -> MIDI note off (sent as a note on with 
 
 - Messages always go out on **MIDI channel 1** (status byte `0x90`).
 - The event's `note` (`midi_note`) and `vel` become the MIDI note number and velocity. Velocity is scaled from AMY's `0.0`–`1.0` range to `0`–`127`. A note-off is sent as a note-on with velocity 0.
-- Notes that AMY received over MIDI *in* are **not** echoed back out, so you won't create a feedback loop. Only notes you generate inside AMY — directly, or from the sequencer — are forwarded.
+- Notes that AMY received over MIDI *in* are **not** echoed back out, so you won't create a feedback loop. Only notes you generate inside AMY are forwarded.
 
-### Sequencing MIDI out
+### Scheduling MIDI out
 
-Because an `AMY_MIDI` osc emits MIDI in response to ordinary note events, you can drive it from [AMY's sequencer](synth.md) to get tightly-timed MIDI output — a step sequencer or drum pattern clocked by AMY that plays an external synth. Schedule note-ons and note-offs on the osc just like you would schedule audio notes:
+Because an `AMY_MIDI` osc emits MIDI in response to ordinary note events, you can schedule it like any other note and get MIDI output timed on AMY's sample clock:
 
 ```python
 amy.send(osc=0, wave=amy.AMY_MIDI)                    # set up the MIDI sender once
 
-# Send a MIDI note on channel 1 every quarter note (48 ticks), held for an eighth note.
-amy.send(osc=0, note=60, vel=1, ticks="0,48,1")    # note on  at tick 0  of each 48-tick period
-amy.send(osc=0, note=60, vel=0, ticks="24,48,2")   # note off at tick 24 of each 48-tick period
+# Four quarter notes at 120 bpm on MIDI channel 1, each held for an eighth note.
+for beat in range(4):
+    amy.send(osc=0, note=60, vel=1, time_delta=beat * 500)
+    amy.send(osc=0, note=60, vel=0, time_delta=beat * 500 + 250)
 ```
 
-AMY keeps sending those MIDI messages out the port at the configured tempo until you remove them (by their `tag`) or reset the sequencer. See [the sequencer docs](synth.md) for `tick` / `period` / `tag` details.
-
+See [Scheduling events ahead of time](synth.md#scheduling-events-ahead-of-time).

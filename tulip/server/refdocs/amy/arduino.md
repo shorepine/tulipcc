@@ -117,7 +117,7 @@ The Daisy works great with AMY.  However, it does not work with the Arduino [Dai
 
 To use your Daisy with AMY, [you first have to set up the C/C++ toolchain.](https://daisy.audio/tutorials/cpp-dev-env/#follow-along-with-the-video-guide)
 
-It supports audio in, serial MIDI in, AMY sequencer.
+It supports audio in, serial MIDI in and scheduled events.
 
 To use, get our [amy_daisy.cpp](https://github.com/shorepine/amy/raw/main/daisy/amy_daisy.cpp) and [Makefile](https://github.com/shorepine/amy/raw/main/daisy/Makefile), set your location of AMY in the `Makefile`, then set up your Daisy dev environment, then put the board into DFU mode, and run
 

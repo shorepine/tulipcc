@@ -3,9 +3,50 @@
 Here we will post breaking APIs between releases of AMY and tips on porting.
 
 
+## 1.2.X -> 1.3.0
+
+AMY 1.3.0 is smaller. It does synthesis, effects, MIDI and CV, and it plays an event at a time you name. Three things that had grown inside it have moved out to the programs that host AMY (Tulip and AMYboard keep all of them, in their own code):
+
+| Gone from AMY | What to use |
+| --- | --- |
+| The sequencer: `ticks=` (wire `H`), tags, repeating patterns, `sequencer_run` (`zY`), `amy.sequencer_ticks()`, `amy_external_sequencer_hook`, `max_sequencer_tags` | `time=` and `time_delta=`, below. Keep the pattern in your own code and schedule a little ahead |
+| MIDI clock sync: `external_midi_sync` (`zC`), `amy_external_midi_sync()`, MIDI clock out | `amy_external_midi_realtime_hook` to read clock, `midi_out()` to send it |
+| Samples over the wire: `z<preset>,<frames>,...` followed by base64 chunks | `amy.load_sample()` still works where Python is linked to AMY. From C, `amy_pcm_alloc()` and `amy_pcm_write()`. For an AMY at the far end of a link, `disk_sample` |
+| File transfer and device control: `transfer_file` (`zT`), `zD`, `zP`, `zB`, `zI`, and the hooks `amy_external_file_transfer_done_hook`, `amy_external_exec_hook`, `amy_external_reboot_hook` | These are AMYboard's, and live in its firmware now. The bytes on the wire to an AMYboard are the same |
+
+### If you used AMY's sequencer
+
+One-off events move straight across. Times are milliseconds now, not ticks:
+
+```python
+# before
+amy.send(osc=0, note=50, vel=1, ticks=amy.sequencer_ticks() + 96)
+# after: absolute, on AMY's clock...
+amy.send(osc=0, note=50, vel=1, time=amy.ticks_ms() + 1000)
+# ...or relative
+amy.send(osc=0, note=50, vel=1, time_delta=1000)
+```
+
+`time_delta` also gives you something `ticks` never did: a note-off sent along with its note-on (`amy.send(..., vel=0, time_delta=300)`), which nothing you do afterwards can lose.
+
+Repeating events (`ticks="tick,period,tag"`) have no replacement inside AMY. Keep the pattern yourself and, a few times a second, schedule whatever falls in the next few hundred milliseconds with `time=`. Because the events carry AMY's own sample-clock times, the result is as tight as the old sequencer was, however uneven your loop is. [`examples/BillieJeanScheduled`](https://github.com/shorepine/amy/blob/main/examples/BillieJeanScheduled/BillieJeanScheduled.ino) does this in C and the [gamma9001 drum machine](https://github.com/shorepine/amy/blob/main/docs/gamma9001/app.js) does it in JavaScript. `amy.send(reset=amy.RESET_EVENTS)` cancels everything waiting.
+
+A message that starts with `H` is now dropped with a warning (once), unless a host has taken it in `amy_external_message_hook`.
+
+`tempo` is still there. It sets the length of a tick for PCM `fit`, and can now be set per bus or per synth.
+
+### If you embed AMY in C
+
+- Removed from `amy_config_t`: `max_sequencer_tags`, `amy_external_sequencer_hook`, `amy_external_file_transfer_done_hook`, `amy_external_exec_hook`, `amy_external_reboot_hook`. Removed from `amy_event`: `ticks[]`.
+- `src/sequencer.c` is gone: take it out of your build's source list.
+- `pcm_load_file()` takes its arguments directly: `pcm_load_file(preset, filename, midinote)`.
+- A sysex carrying a wire message is played on the thread that reads MIDI, unless you take it in `amy_external_sysex_hook`.
+- New hooks let a host add what was removed, or anything else: `amy_external_message_hook`, `amy_external_wire_command_hook`, `amy_external_block_start_hook`, `amy_external_sysex_hook`, `amy_external_midi_realtime_hook`, `amy_external_reset_hook`. See [api.md](api.md). `block_start` is where a sequencer ticks; count on `amy_sysclock64()` and play entries with `amy_play_message()`.
+- From Python, a host that keeps wire codes of its own teaches them to `amy.send()` with `amy.add_wire_codes([('ticks', 'HL')], leading=True)`.
+
 ## 1.0.X -> 1.1.X
 
-This is a big change that moves a lot of stuff you used to have to do yourself into AMY itself -- voice and synth handling, note stealing, MIDI, I2S, sequencer.
+This is a big change that moves a lot of stuff you used to have to do yourself into AMY itself -- voice and synth handling, note stealing, MIDI, I2S. (It also brought a sequencer, which left again in 1.3.0.)
 
 V1.1.0 is not backwards compatible with V1.0.3 Arduino scripts.  We updated because we believe we have substantially improved the functionality under Arduino.  In particular, we incorporated MIDI and I2S within AMY for common MCU boards.  See the new [`AMY_MIDI_Synth.ino`](https://github.com/shorepine/amy/blob/main/examples/AMY_MIDI_Synth/AMY_MIDI_Synth.ino).
 

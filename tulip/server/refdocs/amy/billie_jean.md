@@ -204,9 +204,9 @@ That’s it.  Now we have both bass and drums.
 
 ## Using the AMY scheduler
 
-So far, we’ve been using AMY in “real time” - we time the note events by sending the `amy_add_event()` command just when we want the note to occur.  This is not always convenient or precise, so AMY includes a sequencer so you can specify exactly *when* your new event is supposed to occur.  The sequencer keeps its own musical clock, counting “sequencer ticks” at 48 PPQ (parts per quarter note) against AMY’s tempo - so at the tempo of 116 bpm we’ll use below, there are 48 ticks per quarter note, each about 10.8 ms long.  Using the sequencer, we can send a bunch of note events all at once, each stamped with the tick at which it should play, then sit back and wait as AMY works through the timeline - we don’t have to worry about implementing the timing in our `loop()` function.
+So far, we’ve been using AMY in “real time” - we time the note events by sending the `amy_add_event()` command just when we want the note to occur.  This is not always convenient or precise, so AMY lets you specify exactly *when* a new event is supposed to occur.  Every event can carry a `time`, in milliseconds on AMY’s own clock (which you read with `amy_sysclock()`), and AMY holds the event until its clock gets there.  So we can send a bunch of note events all at once, each stamped with the time at which it should play, then sit back and wait as AMY works through the timeline - we don’t have to worry about implementing note-by-note timing in our `loop()` function.
 
-The third version, [BillieJeanScheduled](https://github.com/shorepine/amy/blob/main/examples/BillieJeanScheduled/BillieJeanScheduled.ino), uses AMY sequencing.  Because we’re adding chords, we need to configure an additional synth.  And just to make it sound a little more like the original, we also turn on AMY’s built-in reverb, and set the tempo the sequencer clock will run at:
+The third version, [BillieJeanScheduled](https://github.com/shorepine/amy/blob/main/examples/BillieJeanScheduled/BillieJeanScheduled.ino), uses AMY scheduling.  Because we’re adding chords, we need to configure an additional synth.  And just to make it sound a little more like the original, we also turn on AMY’s built-in reverb:
 
 ```C
   // Reconfigure synth 1 as a 6-note polyphonic synth (for chords)
@@ -230,24 +230,19 @@ The third version, [BillieJeanScheduled](https://github.com/shorepine/amy/blob/m
   e.reverb_damping = 0.5f;
   e.reverb_xover_hz = 3000.0f;
   amy_add_event(&e);
-
-  // Set tempo for Billie Jean
-  e = amy_default_event();
-  e.tempo = 116.0f;
-  amy_add_event(&e);
 ```
 
-This version tells AMY exactly which sequencer tick it wants each note to occur on.  Because of this, we can send all the notes for an entire cycle at once (we could probably send an entire track at once, but for convenience we do it one cycle at a time), and we don’t have to worry about issuing them in order, so we can have different tables for the different instruments.  This means we don’t store the channel (synth) number in the table, but it also means we can specify the duration for the non-drum notes because we can also schedule note-offs for each note we send:
+This version tells AMY exactly what time it wants each note to occur at.  Because of this, we can send all the notes for an entire cycle at once (we could probably send an entire track at once, but for convenience we do it one cycle at a time), and we don’t have to worry about issuing them in order, so we can have different tables for the different instruments.  This means we don’t store the channel (synth) number in the table, but it also means we can specify the duration for the non-drum notes because we can also schedule note-offs for each note we send:
 
 ```C
 struct timed_note {
-  float start_time;  // In ticks
-  float duration;    // In ticks
+  float start_time;  // In eighth notes
+  float duration;    // In eighth notes
   int note;
   float velocity;
 };
 
-// Cycle length (in ticks) for drums + bass
+// Cycle length (in eighth notes) for drums + bass
 float cycle_len = 8.0;
 
 // Drum notes have durations of 0 for no note-off
@@ -293,22 +288,23 @@ timed_note chord_notes[] = {
 };
 ```
 
-We have a new function that takes an entire table of `timed_notes` along with a starting sequencer tick and a channel (synth), and schedules them all, including note-offs if the table includes nonzero note durations.  The scheduling itself is the `ticks` field of the `amy_event` structure: setting `e.ticks[0]` to an absolute sequencer tick makes AMY hold the event and play it when its clock reaches that tick.  (The `ticks` field can also describe repeating patterns - `e.ticks[1]` is a repeat period and `e.ticks[2]` a tag you can use to replace or cancel an entry - but here we only need the one-shot absolute-tick form.)  The sequencer counts 48 ticks per quarter note, and each “tick” of our pattern tables is an eighth note, so we convert between the two with `amy_ticks_per_tick = 24`.
+We have a new function that takes an entire table of `timed_notes` along with the time its cycle starts and a channel (synth), and schedules them all, including note-offs if the table includes nonzero note durations.  The scheduling itself is the `time` field of the `amy_event` structure: setting `e.time` to a time on AMY’s clock makes AMY hold the event and play it when its clock gets there.  (There is also `e.time_delta`, for “this many milliseconds from now”.)  AMY has no tempo of its own for this - the tempo is ours.  Each step of our pattern tables is an eighth note, and Billie Jean is 116 bpm, so we convert with `ms_per_eighth`:
 
 ```C
-float amy_ticks_per_tick = 24.0f;
+float ms_per_eighth = 60000.0f / 116.0f / 2.0f;
 
-void schedule_notes(int time, int channel, struct timed_note *notes, int num_notes) {
+// Schedule a table of notes, with `time` (ms) as the start of its cycle.
+void schedule_notes(uint32_t time, int channel, struct timed_note *notes, int num_notes) {
   amy_event e = amy_default_event();
   e.synth = channel;
   for (int i = 0; i < num_notes; ++i) {
     e.midi_note = notes[i].note;
     e.velocity = notes[i].velocity;
-    e.ticks[0] = time + amy_ticks_per_tick * notes[i].start_time;
+    e.time = time + (uint32_t)(ms_per_eighth * notes[i].start_time);
     amy_add_event(&e);
     // Add note-off too if duration > 0
     if (notes[i].duration > 0) {
-      e.ticks[0] += amy_ticks_per_tick * notes[i].duration;
+      e.time += (uint32_t)(ms_per_eighth * notes[i].duration);
       e.velocity = 0;
       amy_add_event(&e);
     }
@@ -316,29 +312,30 @@ void schedule_notes(int time, int channel, struct timed_note *notes, int num_not
 }
 ```
 
-Now the main `loop()` simply spins (while calling `amy_update()`) until the sequencer clock - read with `sequencer_ticks()` - indicates that we’re beginning a new cycle of the music, then issues all the notes associated with that cycle as it begins.  We take advantage of this to gradually build the music, starting with the drums, then bringing in the bass, then finally the chords:
+AMY plays each event once, at its time; it does not repeat a pattern for us.  So the main `loop()` simply spins (while calling `amy_update()`) until AMY’s clock says the next cycle of the music is about to begin, then issues all the notes of that cycle, a little ahead of time.  We take advantage of this to gradually build the music, starting with the drums, then bringing in the bass, then finally the chords:
 
 ```C
-int start_tick = 192;
-int last_cycle = -1;
+uint32_t start_ms = 2000;   // when the first cycle starts
+int next_cycle = 0;         // the next cycle to schedule
+// Hand AMY each cycle this long before it starts.
+const uint32_t LOOKAHEAD_MS = 200;
 
 void loop() {
   // Let amy do its processing for this moment.
   amy_update();
 
-  int now = sequencer_ticks();
-  int current_cycle = floor((now - start_tick) / (amy_ticks_per_tick * cycle_len));
-  if (current_cycle > last_cycle) {
-    // A new cycle began, issue notes.
+  uint32_t cycle_start = start_ms + (uint32_t)(next_cycle * cycle_len * ms_per_eighth);
+  if (amy_sysclock() + LOOKAHEAD_MS >= cycle_start) {
+    // The next cycle is about to begin: issue its notes.
     // Drums
-    schedule_notes(now, 10, drum_notes, sizeof(drum_notes) / sizeof(timed_note));
+    schedule_notes(cycle_start, 10, drum_notes, sizeof(drum_notes) / sizeof(timed_note));
     // Bass comes in after two cycles of drums
-    if (current_cycle >= 2)
-      schedule_notes(now, 2, bass_notes, sizeof(bass_notes) / sizeof(timed_note));
+    if (next_cycle >= 2)
+      schedule_notes(cycle_start, 2, bass_notes, sizeof(bass_notes) / sizeof(timed_note));
     // Chord sequence is 2 cycles long, so only schedule every other cycle
-    if ((current_cycle >= 4) && ((current_cycle % 2) == 0))
-      schedule_notes(now, 1, chord_notes, sizeof(chord_notes) / sizeof(timed_note));
-    last_cycle = current_cycle;
+    if ((next_cycle >= 4) && ((next_cycle % 2) == 0))
+      schedule_notes(cycle_start, 1, chord_notes, sizeof(chord_notes) / sizeof(timed_note));
+    next_cycle++;
   }
 }
 ```

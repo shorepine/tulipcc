@@ -7,8 +7,7 @@
     + [User patches](#user-patches)
     + [Synths](#synths)
   * [CtrlCoefficients](#ctrlcoefficients)
-  * [AMY's sequencer and timestamps](#amy-s-sequencer-and-timestamps)
-    + [The sequencer](#the-sequencer)
+  * [Scheduling events ahead of time](#scheduling-events-ahead-of-time)
   * [Core oscillators](#core-oscillators)
   * [LFOs & modulators](#lfos---modulators)
   * [Distortion](#distortion)
@@ -215,55 +214,60 @@ amy.send(osc=0, note=60, vel=0.5)
 We have some helpful patches in `amy.examples`, if you want to use them, or add to them. To make that filter bass, just do `amy.send(synth=0, num_voices=4, patch=amy.examples.filter_bass())` and then `amy.send(synth=0,vel=1,note=50)` to hear it.
 
 
-## AMY's sequencer and ticks
+## Scheduling events ahead of time
 
-AMY provides a musical sequencer, on `ticks`, for both one-off future scheduling and repeating events. There's no millisecond-based scheduling primitive -- everything scheduled ahead of time is expressed in ticks, at the current tempo.
+AMY plays a message at a time you name. That is all the timing it has: one-off events, no repeats, no patterns. A sequencer (repeating patterns, tags, transport, MIDI clock sync) belongs to the program that hosts AMY; see "If you used AMY's sequencer" in [upgrading.md](upgrading.md).
 
-### The sequencer
+There are two ways to name the time, both in milliseconds:
 
-AMY starts a musical sequencer that works on `ticks` from startup. You can reset the `ticks` to 0 with an `amy.send(reset=amy.RESET_TIMEBASE)`. The reset travels as an ordinary event, so you can schedule it with `ticks=` like anything else, and it works the same from the C `amy_add_event()` API. The counters restart at the next audio block boundary, which keeps the reset off the render thread's toes; until that boundary `amy.sysclock()` and `amy.sequencer_ticks()` report the running timeline. Anything already queued for a future moment -- a note-off waiting on a note-on delay, an event scheduled through the C API's `amy_event.time`, anything held back by `latency_ms` -- keeps its relative timing across the reset, so a note due 200 ms from now is still due 200 ms from now (send `RESET_EVENTS` too if you want them dropped).
-
-Ticks run at 48 PPQ at the set tempo. The tempo defaults to 108 BPM. This means there are 108 quarter notes a minute, and `48 * 108 = 5184` ticks a minute, 86 ticks a second. The tempo can be changed with `amy.send(tempo=120)`.
-
-You can schedule an event with `amy.send(..., ticks="tick,period,tag")`. All three values are optional past `tick`:
-```python
-amy.send(osc=0, wave=amy.SAW_UP, eg0="0,1,500,0,500,0")  # Pluck tone
-amy.send(osc=0, note=50, vel=1, ticks=amy.sequencer_ticks() + 96)   # one-off: fires once, ~1s from now
-amy.send(osc=0, note=38, vel=1, ticks="0,24,7")    # repeating, cancelable via tag 7
-amy.send(osc=0, note=45, vel=1, ticks="12,24,7")   # ...adds a second event to tag 7
-amy.send(ticks="0,0,7")                            # clear everything on tag 7
-amy.send(osc=0, note=72, vel=1, ticks="0,24")      # repeating, not individually cancelable
-amy.reset()   # Stop everything
-```
-
-`tick` can be an absolute or offset tick number. If `period` is omitted or 0, `tick` is assumed to be absolute: once AMY reaches `tick`, the rest of your event plays once and the saved event is removed from memory. This is also how you schedule a plain one-off event in the future -- give only `tick` (no `period`, no `tag`) and it behaves like the old millisecond `time=` parameter did, except the delay is in ticks, at the current tempo. If an absolute `tick` is already due or overdue when the event arrives, AMY plays it immediately rather than dropping it -- so a scheduling callback that runs a little late (they all do) still sounds, just a fraction of a tick behind.
-
-You can schedule repeating events (like a step sequencer or drum machine) with `period`, which is the length of the sequence in ticks. For example a `period` of 48 with `tick` equal to 0 will trigger once every quarter note. A `period` of 24 will happen twice every quarter note. A `period` of 96 will happen every two quarter notes. `period` can be any whole number to allow for complex rhythms.
-
-For pattern sequencers like drum machines, you will also want to use `tick` alongside `period`. If both are given and `period` is nonzero, `tick` is assumed to be an offset on the `period`. For example, for a 16-step drum machine pattern running on eighth notes (PPQ/2), you would use a `period` of `16 * 24 = 384`. The first slot of the drum machine would have a `tick` of 0, the 2nd would have a `tick` offset of 24, and so on.
-
-`tag` is optional. If you give one, events sent to that tag **accumulate**: each `ticks="tick,period,tag"` send adds another scheduled event under that tag, with its own `tick` and `period`, rather than replacing what was already there. So a tag names a *pattern*, not a single event -- a whole drum part, with a different `tick` offset per hit, can live on one tag:
+| Python | Wire | Meaning |
+| --- | --- | --- |
+| `time=ms` | `t` | Absolute, on AMY's own clock, `amy.ticks_ms()` (`amy_sysclock()` in C) |
+| `time_delta=ms` | `q` | Relative: this long after AMY receives the message |
 
 ```python
-for step, note in ((0, 36), (12, 42), (24, 38), (36, 42)):
-    amy.send(osc=0, note=note, vel=1, ticks="%d,48,3" % step)   # four events, one tag
+amy.send(osc=0, wave=amy.SAW_UP, eg0="0,1,500,0,500,0")   # Pluck tone
+amy.send(osc=0, note=50, vel=1)                            # now
+amy.send(osc=0, note=50, vel=0, time_delta=300)            # its note-off, sent along with it
+amy.send(osc=0, note=57, vel=1, time=amy.ticks_ms() + 1000)   # a second from now
 ```
 
-You clear a tag by sending it with neither `tick` nor `period` -- `amy.send(ticks="0,0,tag")`, the same cancel spelling as before -- which drops **every** event stored under that tag. There is no way to remove one event from a tag while leaving its siblings, so an edit means clearing the tag and re-sending the events that survive. `ticks=` claims the rest of its message, so the clear has to be its own send:
+AMY's clock counts rendered samples, so scheduling is exact to the audio block and works the same in real time and in offline rendering.
+
+- A scheduled message is kept as its wire string and not looked at until it is due, so everything about it (which voice a note gets, what a patch load replaces, what a reset clears) is decided when it plays, not when you send it.
+- `time` and `time_delta` schedule the whole message, and are only recognized as the first command of a wire message. `amy.send()` puts them there for you.
+- A `time` that has already passed plays now.
+- A note-on and a note-off with `time_delta=N`, sent together, are exactly `N` ms apart.
+- `amy.send(reset=amy.RESET_EVENTS)` drops everything that is waiting. There is no way to cancel one message.
+- `amy.send(reset=amy.RESET_TIMEBASE)` restarts the clock at 0. Messages already waiting keep their distance: one due 300 ms from now is still due 300 ms from now. The clock restarts at the next audio block boundary.
+- AMY holds up to 4096 scheduled messages (`AMY_MAX_SCHEDULED`). Past that a new one is dropped with a warning.
+
+A loop is the host's job: keep a short lookahead and schedule the next few events each time round. This plays eight bars of a drum pattern by sending them all up front:
 
 ```python
-amy.send(ticks="0,0,3")                                     # clear the pattern
-for step, note in ((0, 36), (12, 42), (24, 40), (36, 42)):  # ...and rebuild it
-    amy.send(osc=0, note=note, vel=1, ticks="%d,48,3" % step)
+eighth = 250   # ms: 120 bpm
+now = amy.ticks_ms() + 100
+for step in range(64):
+    amy.send(synth=10, note=42, vel=1, time=now + step * eighth)          # hat
+    if step % 4 == 0:
+        amy.send(synth=10, note=36, vel=1, time=now + step * eighth)      # kick
 ```
 
-Tags are also what ordering is defined on: two events that land on the same tick fire in ascending tag order, and within one tag in the order you added them.
+In C, set `time` or `time_delta` on the event:
 
-If you omitted `tag` when setting up the sequence (a 1- or 2-value `ticks=`), the event is still scheduled and still fires, but it isn't addressable by any tag -- there's no way to cancel or replace it individually (only by something like `amy.reset()`, discarding all sequenced events), so only omit `tag` for events you don't need to manage later.
+```c
+amy_event e = amy_default_event();
+e.synth = 1; e.midi_note = 60; e.velocity = 1;
+amy_add_event(&e);                       // now
+e = amy_default_event();
+e.synth = 1; e.midi_note = 60; e.velocity = 0;
+e.time_delta = 300;                      // note-off in 300 ms
+amy_add_event(&e);
+```
 
-The number of tags AMY accepts is `max_sequencer_tags` (default 256), and because events accumulate that same number now caps the total count of tagged events, not just the count of distinct tags. Overflowing it prints a warning and drops the new event; everything already scheduled keeps playing.
+### Tempo
 
-If you are including AMY in a program, you can set the [hook `void (*amy_external_sequencer_hook)(uint32_t)`](docs/api.md) to any function. This will be called at every tick with the current tick number as an argument.
+AMY keeps a tempo, in quarter notes a minute, for the one thing in it that is measured in musical time: PCM `fit`, which stretches a sample to a number of ticks at 48 ticks per quarter note. The tempo defaults to 108 BPM and is set with `amy.send(tempo=120)`. Sent with `bus=` or `synth=` it applies to that bus's or that synth's samples only, so samples can run at different tempos at once; see `fit` in [api.md](api.md).
 
 ## Core oscillators
 
@@ -569,7 +573,7 @@ mode drops the `preset` instead, and says so. Load the sample with
 
 ### Sampler (aka Memory PCM)
 
-You can also load your own samples into AMY memory at runtime by sending PCM data over the wire protocol. Use `load_sample` in `amy.py` as an example:
+You can also load your own samples into AMY memory at runtime, with `amy.load_sample`:
 
 ```python
 amy.load_sample("G1.wav", preset=3)
@@ -584,7 +588,7 @@ If the WAV file has sampler metadata like loop points or base MIDI note, we use 
 amy.unload_sample(3) # unloads the RAM for preset 3
 ```
 
-Under the hood, if AMY receives a `load_sample` message (with preset number and nonzero length), it will then pause all other message parsing until it has received `length` amount of base64 encoded bytes over the wire protocol. Each individual message must be base64 encoded. Since AMY's maximum message length is 255 bytes, there is logic in `load_sample` in `amy.py`  to split the sample data into 188 byte chunks, which generates 252 bytes of base64 text. Please see `amy.load_sample` if you wish to load samples on other platforms.
+Under the hood `load_sample` calls two C functions: `amy_pcm_alloc(preset, frames, samplerate, channels, midinote, loopstart, loopend)` makes a silent preset, and `amy_pcm_write(data, n_bytes, preset, offset_frames)` copies 16-bit PCM into it, a buffer at a time. They are bound for CPython, MicroPython and the web build (`amy.pcm_alloc`, `amy.pcm_write`), and you can call them from your own C. Sample data does not travel over the wire protocol, so `load_sample` loads the AMY that your Python is linked to; to get a sample onto an AMY at the far end of a MIDI or serial link, put a WAV file on that device and use `disk_sample`.
 
 ### WAV file playback
 
@@ -607,7 +611,7 @@ amy.send(osc=0, wave=amy.PCM_LEFT, preset=1025, pan=0, note=72, vel=1)
 
 ### Channels
 
-We support loading 1 or 2 channel WAV for `load_sample` and `disk_sample`. For `disk_sample`, channels are decoded from the WAV file metadata on disk. For `load_sample`, you should set the channels you're sending over. 
+We support loading 1 or 2 channel WAV for `load_sample` and `disk_sample`. For `disk_sample`, channels are decoded from the WAV file metadata on disk. `load_sample` loads one channel: the first, if the file has two. 
 
 Each oscillator in AMY is mono, but you can hint it which channel of PCM to play back with `wave=PCM_LEFT` or `PCM_RIGHT`. `PCM` or `PCM_MIX` will average each channel if it was a two channel source. To play back stereo, set up two channels and use AMY's `pan`:
 
