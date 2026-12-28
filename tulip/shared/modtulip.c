@@ -17,6 +17,9 @@
 #endif
 #include "amy_connector.h"
 #include "tsequencer.h"
+#ifndef AMY_IS_EXTERNAL
+#include "amyboard_link.h"
+#endif
 #if !defined(AMYBOARD) && !defined(AMYBOARD_WEB) && !defined(AMYBOARD_VCV)
 #include "ui.h"
 #include "keyscan.h"
@@ -405,19 +408,12 @@ STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_midi_local_obj, 1, 1, tulip_mid
 // tulip.amy_send is generated (amy_capi_mp_send_wire in amy_c_api_mp.inc).
 
 STATIC mp_obj_t tulip_amy_send_sysex(size_t n_args, const mp_obj_t *args) {
-#if SYSEX_COPY_SLOTS > 0
-    // Read from the next slot in the sysex ring buffer. parse_sysex() writes
-    // to sequential slots so that a fast-arriving next sysex doesn't overwrite
-    // an unprocessed message (which happens when loop() is CPU-heavy and the
-    // mp_sched callback is delayed).
-    char *slot = sysex_message_copies[sysex_copy_read_idx];
-    sysex_copy_read_idx = (sysex_copy_read_idx + 1) % SYSEX_COPY_SLOTS;
-#else
-    // No sysex copy ring on this platform: amy (parse_sysex) gates the ring to
-    // TULIP/AMYBOARD and dispatches sysex synchronously otherwise, so this
-    // scheduled callback is never armed here. Guard avoids a `% 0` (desktop build).
-    char *slot = NULL;
-#endif
+    // The next message in the link's ring (amyboard_link.c). Its sysex hook
+    // writes to sequential slots so that a fast-arriving next sysex doesn't
+    // overwrite an unprocessed message (which happens when loop() is
+    // CPU-heavy and this callback is delayed). NULL where there is no ring:
+    // off the boards sysex is played synchronously and this is never armed.
+    char *slot = amyboard_link_next_sysex();
     if (slot) {
         // Use _from_sysex variant so that during a file transfer,
         // this data is routed to parse_transfer_message. Internal
@@ -428,11 +424,7 @@ STATIC mp_obj_t tulip_amy_send_sysex(size_t n_args, const mp_obj_t *args) {
     // ACK the message AFTER processing. The sender (web) waits for this
     // ACK before sending the next message, ensuring only one message is
     // in flight at a time and the ring buffer can't overflow.
-    {
-        extern void midi_out(uint8_t *bytes, uint16_t len);
-        uint8_t ack[] = { 0xF0, 0x00, 0x03, 0x45, 'A', 'K', 0xF7 };
-        midi_out(ack, sizeof(ack));
-    }
+    amyboard_link_ack();
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_amy_send_sysex_obj, 0, 1, tulip_amy_send_sysex);

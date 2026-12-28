@@ -23,6 +23,7 @@ fi
 ${CC:-cc} $CFL -o test/board_smoke test/board_smoke.c src/amy_stubs.c src/vcv_midi.c $AR_LIB $LDL
 ${CC:-cc} $CFL -o test/sysex_smoke test/sysex_smoke.c src/amy_stubs.c $AR_LIB $LDL
 ${CC:-cc} $CFL -o test/sequencer_smoke test/sequencer_smoke.c src/amy_stubs.c $AR_LIB $LDL
+${CC:-cc} $CFL -o test/link_smoke test/link_smoke.c src/amy_stubs.c $AR_LIB $LDL
 
 fail=0
 echo "== board_smoke";     ./test/board_smoke     > "$HOME/board.log" 2>&1     || fail=1
@@ -33,4 +34,6 @@ grep -q "overall: PASS" "$HOME/sysex.log" || fail=1
 grep "==" "$HOME/sysex.log" | tail -8
 echo "== sequencer_smoke"; ./test/sequencer_smoke > "$HOME/sequencer.log" 2>&1 || fail=1
 grep -E "  ok |  FAIL |all ok|FAILURES" "$HOME/sequencer.log"
+echo "== link_smoke";      ./test/link_smoke      > "$HOME/link.log" 2>&1      || fail=1
+grep -E "  ok |  FAIL |all ok|FAILURES" "$HOME/link.log"
 [ $fail = 0 ] && echo "ALL HOST TESTS PASS" || { echo "HOST TESTS FAILED (logs in $HOME)"; exit 1; }
