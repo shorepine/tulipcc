@@ -37,6 +37,23 @@ static void render_ms(float ms) {
     }
 }
 
+// Peak of the output over the next `ms`.
+static int last_peak;
+static int peak_ms(float ms) {
+    long blocks = (long)(ms * AMY_SAMPLE_RATE / 1000 / AMY_BLOCK_SIZE) + 1;
+    int peak = 0;
+    for (long b = 0; b < blocks; b++) {
+        int16_t *out = amy_simple_fill_buffer();
+        for (int i = 0; i < AMY_BLOCK_SIZE * AMY_NCHANS; i++) {
+            int v = out[i] < 0 ? -out[i] : out[i];
+            if (v > peak) peak = v;
+        }
+        usleep(1000000L * AMY_BLOCK_SIZE / AMY_SAMPLE_RATE / 2);
+    }
+    last_peak = peak;
+    return peak;
+}
+
 static void wire(const char *m) {
     char buf[256];
     snprintf(buf, sizeof(buf), "%s", m);
@@ -72,7 +89,13 @@ int main(void) {
     render_ms(2000);
     float got = (tseq_ticks() - t0) / 2.0f;
     CHECK(fabsf(got - ticks_per_s(108)) < 4, "ticks at the default 108 bpm (%.1f/s)", got);
-    CHECK(amy_global.sequencer_tick_count == tseq_ticks(), "amy.sequencer_ticks() reads the same count");
+    // amy.sequencer_ticks() left AMY with the sequencer; tulip.py puts it back.
+    amyboard_vcv_exec("import tulip, amy, amyboard\n"
+                      "amyboard.cv_out(1.0 if abs(amy.sequencer_ticks() - tulip.seq_ticks()) < 3 else 0.0, 1)\n");
+    render_ms(300);
+    CHECK(amyboard_vcv_cv_out[1] > 0.5f, "amy.sequencer_ticks() reads the same count");
+    amyboard_vcv_exec("amyboard.cv_out(0.0, 1)");
+    render_ms(100);
     wire("j150Z");
     render_ms(100);
     t0 = tseq_ticks();
@@ -108,7 +131,7 @@ int main(void) {
     amyboard_vcv_exec("import sequencer, amy\n"
                       "_s = sequencer.AMYSequence(4, 4)\n"
                       "_s.add(0, amy.send, osc=102, wave=amy.TRIANGLE)\n");
-    render_ms(1500);
+    render_ms(2300);   // a bar is 2 s at 120 bpm, and its start can be that far off
     CHECK(synth[102] != NULL && synth[102]->wave == TRIANGLE, "sequencer.AMYSequence plays through it");
     amyboard_vcv_exec("_s.clear()");
     render_ms(200);
@@ -128,6 +151,52 @@ int main(void) {
     amyboard_vcv_exec("import sequencer; sequencer.start()");
     render_ms(300);
     CHECK(tseq_running(), "sequencer.start() from Python");
+
+    // Not the sequencer's, but the same kind of thing: AMY hands zF to the
+    // host, which reads the WAV on the MicroPython thread (modtulip.c).
+    printf("disk_sample\n");
+    {
+        // Two WAVs, one silent and one a loud square wave.  Whichever was
+        // loaded from disk last is what the preset plays.
+        amyboard_vcv_exec("import struct, amy\n"
+                          "def _wav(name, hi):\n"
+                          "    d = (struct.pack('<h', hi) * 50 + struct.pack('<h', -hi) * 50) * 200\n"
+                          "    f = open(name, 'wb')\n"
+                          "    f.write(b'RIFF' + struct.pack('<I', 36 + len(d)) + b'WAVEfmt '\n"
+                          "            + struct.pack('<IHHIIHH', 16, 1, 1, 44100, 88200, 2, 16)\n"
+                          "            + b'data' + struct.pack('<I', len(d)) + d)\n"
+                          "    f.close()\n"
+                          "_wav('zf_quiet.wav', 0)\n"
+                          "_wav('zf_loud.wav', 20000)\n"
+                          "amy.disk_sample('zf_quiet.wav', preset=1024, midinote=60)\n");
+        render_ms(400);
+        amyboard_vcv_exec("amy.send(osc=110, wave=amy.PCM, preset=1024, note=60, vel=1)\n");
+        render_ms(100);
+        CHECK(peak_ms(100) < 100, "amy.disk_sample() of a silent WAV plays silence (peak %d)", last_peak);
+        amyboard_vcv_exec("amy.send(osc=110, vel=0)\n"
+                          "amy.disk_sample('zf_loud.wav', preset=1024, midinote=60)\n");
+        render_ms(400);
+        amyboard_vcv_exec("amy.send(osc=110, wave=amy.PCM, preset=1024, note=60, vel=1)\n");
+        render_ms(100);
+        CHECK(peak_ms(100) > 1000, "...and of a loud one plays that (peak %d)", last_peak);
+        amyboard_vcv_exec("amy.send(osc=110, vel=0); amy.unload_sample(1024)");
+        render_ms(300);
+    }
+
+    // amy.transfer_file() left AMY with the file transfer; tulip.py keeps it.
+    printf("transfer_file\n");
+    amyboard_vcv_exec("amy.transfer_file('zf_loud.wav', 'zf_copy.wav')");
+    render_ms(1500);
+    amyboard_vcv_exec("import amyboard\n"
+                      "try:\n"
+                      "    _same = open('zf_copy.wav', 'rb').read() == open('zf_loud.wav', 'rb').read()\n"
+                      "except OSError:\n"
+                      "    _same = False\n"
+                      "amyboard.cv_out(1.0 if _same else 0.0, 1)\n");
+    render_ms(300);
+    CHECK(amyboard_vcv_cv_out[1] > 0.5f, "amy.transfer_file() copies a file through the link, byte for byte");
+    amyboard_vcv_exec("amyboard.cv_out(0.0, 1)");
+    render_ms(100);
 
     printf("reset\n");
     wire("H0,24,9v101l0Z");

@@ -1,29 +1,30 @@
-"""Host-side test of sequencer.py's AMYSequence against a real AMY.
+"""Host-side test of sequencer.py's AMYSequence.
 
 sequencer.py is frozen into the firmware, so this stubs the two firmware-only
-modules it imports (tulip, synth) and drives AMYSequence against the pip-
-installed `amy` module, reading back what AMY actually holds via its own
-`debug=6` dump.
+modules it imports (tulip, synth), takes the wire messages AMYSequence sends
+(amy.override_send) and applies them to a small model of the sequencer's
+event store. The store itself is C (tulip/shared/tsequencer.c) and has its own
+test in the host firmware build (tulip/vcvrack/test/sequencer_smoke.c); this
+one is about what sequencer.py asks of it.
 
-What it pins down is the accumulate rule. AMY's `ticks="tick,period,tag"` used
-to REPLACE whatever sat on a tag; it now ADDS another event under it, so a tag
-can carry a whole pattern. sequencer.py leans on that: an AMYSequence takes ONE
-tag and schedules all of its steps under it, where it used to burn a tag per
-step and exhaust AMY's 256 after a few minutes of editing.
+What it pins down is the accumulate rule. `ticks="tick,period,tag"` ADDS
+another event under a tag, so a tag can carry a whole pattern. sequencer.py
+leans on that: an AMYSequence takes ONE tag and schedules all of its steps
+under it, where it used to burn a tag per step and exhaust the 256 after a
+few minutes of editing.
 
-The consequence, and the thing most of these checks are about, is that AMY can
-only erase a whole tag -- never one entry in it. (The erase is the same
-ticks="0,0,<tag>" cancel that has always been there; it just takes everything
-on the tag now.) So editing or removing a step has to rebuild the tag from the
-surviving events, and a naive edit loop costs a message per step per edit;
-batch() exists to collapse that.
+The consequence, and the thing most of these checks are about, is that the
+store can only erase a whole tag -- never one entry in it (ticks="0,0,<tag>").
+So editing or removing a step has to rebuild the tag from the surviving
+events, and a naive edit loop costs a message per step per edit; batch()
+exists to collapse that.
 
-Needs the `amy` module built from the pinned submodule (`cd amy && make
-amy-module`).
+Needs the `amy` Python package from the pinned submodule on the path (for
+amy.message(); nothing is rendered).
 
 Run from anywhere:  python3 tulip/shared/test_amy_sequencer.py
 """
-import os, re, sys, tempfile, types
+import os, re, sys, types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "py"))
 # sequencer.py imports these at module level; only its Tulip-callback half uses
@@ -39,35 +40,36 @@ for name in ("tulip", "synth"):
 import amy
 import sequencer
 
-_ENTRY = re.compile(r'sequence slot \d+ tag (\d+) tick (\d+) period (\d+) wire "(.*)"')
+# As tulip.py does on a Tulip: these wire codes are the host's, not AMY's.
+amy.add_wire_codes([('ticks', 'HL')], leading=True)
+amy.add_wire_codes([('sequencer_run', 'zYI')])
+
+# The model of the event store: what tseq_message_hook() does with 'H'.
+_store = []          # [(tag or None, tick, period, wire)]
+_H = re.compile(r'H(\d*)(?:,(\d*))?(?:,(\d*))?(.*)$', re.S)
+
+
+def _to_store(message):
+    m = _H.match(message)
+    if not m:
+        if message.startswith('S') and int(re.match(r'S(\d+)', message).group(1)) & amy.RESET_SEQUENCER:
+            del _store[:]
+        return
+    tick, period = int(m.group(1) or 0), int(m.group(2) or 0)
+    has_tag = m.group(3) is not None
+    tag = int(m.group(3) or 0) if has_tag else None
+    if has_tag and tick == 0 and period == 0:
+        _store[:] = [e for e in _store if e[0] != tag]      # clear the tag
+        return
+    _store.append((tag, tick, period, m.group(4)))
+
+
+amy.override_send = _to_store
 
 
 def entries():
-    """What AMY currently has scheduled: [(tag, tick, wire), ...], sorted.
-
-    amy.send(debug=6) prints to the C library's stderr, so grab fd 2 rather
-    than sys.stderr.
-    """
-    sys.stderr.flush()
-    saved = os.dup(2)
-    path = tempfile.mktemp(suffix=".seqdebug")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
-    os.dup2(fd, 2)
-    os.close(fd)
-    try:
-        amy.send(debug=6)
-        sys.stderr.flush()
-    finally:
-        os.dup2(saved, 2)
-        os.close(saved)
-    found = []
-    with open(path) as f:
-        for line in f:
-            m = _ENTRY.match(line)
-            if m:
-                found.append((int(m.group(1)), int(m.group(2)), m.group(4)))
-    os.unlink(path)
-    return sorted(found)
+    """What the sequencer holds: [(tag, tick, wire), ...], sorted."""
+    return sorted((tag, tick, wire) for tag, tick, period, wire in _store if tag is not None)
 
 
 failures = 0
@@ -106,19 +108,16 @@ class CountingSend:
 
 def main():
     global failures
-    amy.restart()
     seq = sequencer.AMYSequence(length=1, divider=8)   # 8 steps of 24 ticks
 
     print("adding steps")
     e0 = note_event(seq, 0, 36)
     e1 = note_event(seq, 2, 38)
     e2 = note_event(seq, 4, 42)
-    amy.render(0.2)
     check(len(entries()) == 3, "three added steps give three entries")
 
     print("re-editing a step (the accumulate case)")
     e1.update(6, amy.send, osc=0, wave=amy.SINE, note=45, vel=1)
-    amy.render(0.2)
     es = entries()
     check(len(es) == 3, "editing a step leaves three entries, not four: %r" % (es,))
     ticks = dict((tag, tick) for tag, tick, _ in es)
@@ -128,7 +127,6 @@ def main():
 
     for position in (1, 3, 5):
         e1.update(position, amy.send, osc=0, wave=amy.SINE, note=45, vel=1)
-    amy.render(0.2)
     check(len(entries()) == 3, "three further edits still leave three entries")
 
     print("one tag for the whole sequence")
@@ -141,7 +139,6 @@ def main():
     other = sequencer.AMYSequence(length=1, divider=8)
     check(other.tag != seq.tag, "a second Sequence gets a different tag")
     note_event(other, 0, 60)
-    amy.render(0.2)
     check(len(entries()) == 4, "the second Sequence's step is scheduled too")
     check(len([1 for tag, _, _ in entries() if tag == seq.tag]) == 3,
           "and it did not disturb the first Sequence")
@@ -161,10 +158,8 @@ def main():
     print("       (%d messages unbatched, %d batched)" % (unbatched, batched))
     check(batched == 4, "a batch of three edits costs one reset + three steps (got %d)" % batched)
     check(batched < unbatched, "which is fewer than editing one at a time (%d)" % unbatched)
-    amy.render(0.2)
     check(len(entries()) == 4, "and the sequence still holds three steps (+1 elsewhere)")
     other.clear()
-    amy.render(0.2)
 
     # drums.py drives all three operations from one batched loop (a row's
     # switches can be turned on, edited, or turned off in the same pass).
@@ -173,7 +168,6 @@ def main():
         e2.update(7, amy.send, osc=0, wave=amy.SINE, note=55, vel=1)
         e3 = note_event(seq, 5, 57)
         e0.remove()
-    amy.render(0.2)
     es = entries()
     check(len(es) == 3, "an edit, an add and a remove batch to the right three: %r" % (es,))
     check(any("n55" in w for _, _, w in es), "the edited step is there")
@@ -183,11 +177,9 @@ def main():
     e3.remove()
     e0 = seq.add(0, amy.send, osc=0, wave=amy.SINE, note=36, vel=1)
     e2.update(4, amy.send, osc=0, wave=amy.SINE, note=42, vel=1)
-    amy.render(0.2)
 
     print("removing")
     e1.remove()
-    amy.render(0.2)
     es = entries()
     check(len(es) == 2, "removing a step leaves the other two: %r" % (es,))
     check(e1 not in seq.events, "and the event is off the Sequence's list")
@@ -195,7 +187,6 @@ def main():
 
     with CountingSend() as c:
         seq.clear()
-    amy.render(0.2)
     check(entries() == [], "Sequence.clear() removes everything")
     check(seq.events == [], "...and empties the event list")
     check(c.n == 1, "...in a single message, whatever the sequence held (got %d)" % c.n)
@@ -203,7 +194,7 @@ def main():
     if failures:
         print("\n%d check(s) FAILED" % failures)
         return 1
-    print("\nall AMY sequencer.py checks passed")
+    print("\nall sequencer.py checks passed")
     return 0
 
 

@@ -137,7 +137,7 @@ EXTMOD_SRC_C += $(addprefix $(AMY_DIR)/src/, \
 	envelope.c examples.c filters.c instrument.c interp_partials.c \
 	log2_exp2.c midi_mappings.c note_output.c oscillators.c parse.c \
 	patches.c pcm.c \
-	sequencer.c transfer.c )
+	transfer.c )
 EXTMOD_SRC_C += $(AMY_DIR)/build/drums_bin.c
 CFLAGS += -DAMY_NO_MINIAUDIO
 

@@ -44,7 +44,7 @@ Legend for the platform columns: **Py** = pyamy.c, **MP** = modtulip.c,
 | `void amy_stop()` | ✅ `stop` | ➖ | via `amy_live_stop` | |
 | `void amy_live_start_web()` / `amy_live_start_web_audioin()` / `amy_live_stop()` | ➖ | ➖ | ✅ (async cwrap, audio-worklet start) | |
 | `void amy_bleep(uint32_t)` | ➖ | ➖ | ✅ | |
-| `uint32_t sequencer_ticks()` | ➖ | ➖ (linked builds read `amy_global.sequencer_tick_count` directly in `tulip.seq_ticks`) | ✅ cwrap (web `tulip.seq_ticks` reads a JS-maintained `sequencer_tick_count` mirror) | `tulip.seq_ticks()` |
+| `uint32_t sequencer_ticks()` | ➖ | ➖ (not AMY's any more: linked builds call `tseq_ticks()` in `tulip.seq_ticks`) | ✅ cwrap (web `tulip.seq_ticks` reads a JS-maintained `sequencer_tick_count` mirror) | `tulip.seq_ticks()` |
 | `void amy_set_external_hook_context(void*)` / `amy_get_external_hook_context()` | ➖ | ➖ | exported for the JS worklet plumbing | |
 | `int size_of_amy_event()` | ➖ | ➖ | exported | |
 | Global-variable pokes: `external_map[osc]=ch`, `cv_synth_map[synth]=cv` | ➖ | ✅ `tulip.amy_set_external_channel`, `tulip.set_cv_synth` (ESP + VCV only) | ➖ | not functions at all — need C setters before they can be generated |
@@ -129,7 +129,7 @@ vocabulary a generator needs:
    with control flow, and it's identical logic in all three ports.
 
 Plus one non-function shape: **direct global reads/writes**
-(`amy_global.sequencer_tick_count`, `external_map`, `cv_synth_map`). Codegen
+(`external_map`, `cv_synth_map`). Codegen
 can't reach through globals on the web build — first cleanup is to give these
 real accessor functions in AMY.
 

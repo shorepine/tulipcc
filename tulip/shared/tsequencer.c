@@ -102,7 +102,6 @@ static volatile bool seq_running = true;
 static volatile bool external_clock = false;
 static volatile uint8_t sync_mode = AMY_MIDI_SYNC_OFF;
 static uint8_t clock_out_phase = 0;
-static bool amy_sequencer_parked = false;
 // Firing a stored message parses it, and parsing (e.g. a patch load) can call
 // amy_execute_deltas(), which calls back into the block-start hook.  This
 // flag makes those nested calls no-ops so a tick is never processed twice.
@@ -366,8 +365,6 @@ static void clock_out_tick(void) {
 
 static void process_tick(void) {
     tick_count++;
-    // amy.sequencer_ticks() and the JS amy_c_api read AMY's count: keep it ours.
-    amy_global.sequencer_tick_count = tick_count;
     clock_out_tick();
     bool was_firing = wire_firing;
     wire_firing = true;
@@ -423,10 +420,7 @@ static uint64_t now_us(void) { return amy_sysclock64() * 1000ULL; }
 void tseq_start(void) {
     // MIDI "Start" restarts the count when following an external clock; on
     // the internal clock the count carries on.
-    if (external_clock) {
-        tick_count = 0;
-        amy_global.sequencer_tick_count = 0;
-    }
+    if (external_clock) tick_count = 0;
     // No burst of the ticks that elapsed while stopped.
     next_tick_us = now_us();
     seq_running = true;
@@ -459,13 +453,6 @@ void tseq_midi_sync(uint8_t mode) {
 // in any rendering context.
 static void tseq_block_start(void) {
     if (sequences == NULL) return;
-    if (!amy_sequencer_parked) {
-        // AMY still has a sequencer of its own.  Nothing schedules on it any
-        // more; stop it so the two do not both count amy's tick.
-        extern void sequencer_midi_stop(void);
-        sequencer_midi_stop();
-        amy_sequencer_parked = true;
-    }
     uint64_t now = now_us();
     if (now < last_now_us) {
         // AMY's clock went back: RESET_TIMEBASE.  The count restarts with it.
@@ -473,7 +460,6 @@ static void tseq_block_start(void) {
         next_tick_us = now;
     }
     last_now_us = now;
-    amy_global.sequencer_tick_count = tick_count;
     if (external_clock) return;
     if (wire_firing) return;
     // As clock master, realtime clock keeps flowing while the transport is
@@ -543,12 +529,11 @@ static void tseq_reset_hook(uint32_t flags) {
 }
 
 void tsequencer_install(amy_config_t *config) {
-    tseq_alloc(config->max_sequencer_tags, config->ram_caps_synth);
+    tseq_alloc(TSEQ_MAX_TAGS, config->ram_caps_synth);
     seq_running = true;
     external_clock = false;
     sync_mode = AMY_MIDI_SYNC_OFF;
     wire_firing = false;
-    amy_sequencer_parked = false;
     tick_count = 0;
     next_tick_us = 0;
     last_now_us = 0;

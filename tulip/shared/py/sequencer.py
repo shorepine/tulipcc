@@ -114,9 +114,9 @@ class TulipSequence(Sequence):
         tulip.seq_remove_callback(self.tag)
 
 class AMYSequence(Sequence):
-    # One AMY sequencer tag per Sequence, taken at construction and held for
-    # the Sequence's life. AMY's tag space is max_sequencer_tags (256 by
-    # default) and this counter doesn't recycle, so a session that builds
+    # One sequencer tag per Sequence, taken at construction and held for
+    # the Sequence's life. The tag space is TSEQ_MAX_TAGS (256, tsequencer.h)
+    # and this counter doesn't recycle, so a session that builds
     # hundreds of Sequences will eventually run out -- but a Sequence is an
     # app-sized object, where the old one-tag-per-step scheme burned a tag on
     # every step edit and ran out during ordinary use.

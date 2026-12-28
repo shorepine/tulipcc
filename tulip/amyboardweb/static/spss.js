@@ -940,7 +940,6 @@ if (typeof amyModule === 'function') _amy_wasm_ready = amyModule().then(async fu
   // RESET_TIMEBASE is an ordinary AMY event and amy's C API doesn't bind
   // reset_sysclock, so send the event.
   amy_reset_sysclock = function() { amy_add_message('S' + AMY.RESET_TIMEBASE + 'Z'); };
-  amy_ticks = amy_c_api.sequencer_ticks;
   amy_sysclock = amy_c_api.ticks_ms;
   amy_process_single_midi_byte = amy_c_api.process_single_midi_byte;
   amy_start_web_no_synths();
@@ -6412,7 +6411,7 @@ window.reapply_last_zd_dump = function() {
 // Start/stop the sequencer transport. Mirrors set_tempo_from_ui(): in control
 // mode we send a zP python-exec sysex to the board; in simulate mode we run the
 // same python directly in the wasm MicroPython. Both call sequencer.start()/stop()
-// (-> tulip.sequencer_start/stop -> AMY sequencer_midi_start/stop), which works
+// (-> tulip.sequencer_start/stop -> zY, tsequencer.c's transport), which works
 // regardless of MIDI clock sync state (tulip.external_midi_sync). We deliberately
 // no longer send raw MIDI Start/Stop (0xFA/0xFC): AMY now ignores those unless the
 // user has enabled external MIDI sync, which is what broke these buttons.

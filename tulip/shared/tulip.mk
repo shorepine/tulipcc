@@ -21,7 +21,6 @@ EXTMOD_SRC_C += $(addprefix $(TOP)/../amy/src/, \
 	filters.c \
 	oscillators.c \
 	transfer.c \
-	sequencer.c \
 	pcm.c \
 	log2_exp2.c \
 	interp_partials.c \

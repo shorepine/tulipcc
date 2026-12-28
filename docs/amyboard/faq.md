@@ -466,9 +466,10 @@ amy.override_send = midi.sysex_amy
 There's nothing built-in for polychaining / voice-splitting, but you can write your own `override_send` to divide notes across boards.
 
 Set `amy.override_send = None` to point AMY back at the local board. While an
-override is set, everything goes to the far board -- including the chunks of
-`amy.load_sample()` / `amy.transfer_file()`, so the sample lands over there and
-not locally.
+override is set, every wire message goes to the far board -- including the
+chunks of `amy.transfer_file()`, so the file lands over there and not locally.
+(`amy.load_sample()` is the exception: it always loads into this board's own
+memory, and no longer travels over the wire.)
 
 ### How many can I power over the I2C chain?
 

@@ -12,7 +12,8 @@
 //   MIDI realtime   F8/FA/FC when following an external clock
 // RESET_TIMEBASE zeroes the tick count, and the tempo is AMY's global one.
 //
-// (Not sequencer.h: AMY still has a header of that name on the include path.)
+// AMY keeps the tempo, as the length of a tick (amy_global.us_per_tick), for
+// PCM fit; the tick count, the PPQ and everything else here is ours.
 //
 // On the web AMY runs apart from MicroPython, as its own wasm in an
 // AudioWorklet.  This file is compiled into BOTH there: into the audio wasm
@@ -35,6 +36,8 @@
 #include "amy.h"
 #else
 extern uint32_t sequencer_tick_count;
+#endif
+#ifndef AMY_SEQUENCER_PPQ
 #define AMY_SEQUENCER_PPQ 48
 #endif
 #ifndef TULIP_AUDIO_WASM
@@ -62,6 +65,13 @@ void tulip_audio_wasm_main_loop(void);
 
 #ifndef AMY_IS_EXTERNAL
 #define TSEQ_MIDI_PPQ 24  // MIDI clocks per quarter note
+// How many tagged events the store holds (tags are 0..TSEQ_MAX_TAGS-1), as
+// AMY's max_sequencer_tags was.  Untagged events have 256 slots more.
+#define TSEQ_MAX_TAGS 256
+// MIDI clock sync modes, for tseq_midi_sync() and zC.
+#define AMY_MIDI_SYNC_OFF 0     // internal clock; realtime neither followed nor sent
+#define AMY_MIDI_SYNC_FOLLOW 1  // follow incoming F8/FA/FC
+#define AMY_MIDI_SYNC_SEND 2    // send F8/FA/FC: we are the clock master
 // Point AMY's hooks at the sequencer.  Call on the config before amy_start().
 void tsequencer_install(amy_config_t *config);
 // AMY's message hook (takes 'H') and z-command hook (takes zY and zC), for

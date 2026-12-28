@@ -562,7 +562,13 @@ static bool tulip_message_hook(char *message, bool from_sysex) {
 
 static uint16_t tulip_wire_command_hook(char *arg) {
     uint16_t used = tseq_wire_command_hook(arg);
-    return used ? used : amyboard_link_wire_command_hook(arg);
+    if (!used) used = amyboard_link_wire_command_hook(arg);
+#ifndef __EMSCRIPTEN__
+    // disk_sample: the WAV is read on the MicroPython thread (modtulip.c).
+    extern uint16_t tulip_disk_sample_wire_hook(char *arg);
+    if (!used) used = tulip_disk_sample_wire_hook(arg);
+#endif
+    return used;
 }
 
 void tulip_install_amy_hooks(amy_config_t *config) {
