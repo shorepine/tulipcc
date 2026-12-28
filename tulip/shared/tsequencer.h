@@ -13,21 +13,31 @@
 // RESET_TIMEBASE zeroes the tick count, and the tempo is AMY's global one.
 //
 // (Not sequencer.h: AMY still has a header of that name on the include path.)
+//
+// On the web AMY runs apart from MicroPython, as its own wasm in an
+// AudioWorklet.  This file is compiled into BOTH there: into the audio wasm
+// with TULIP_AUDIO_WASM (the event store and tick clock, no Python), and into
+// MicroPython with AMY_IS_EXTERNAL (the Python callbacks, no AMY).  The audio
+// wasm hands each tick to the page's amy_sequencer_js_hook, which calls
+// tulip_amy_sequencer_hook in MicroPython.
 #ifndef __TSEQUENCERH
 #define __TSEQUENCERH
 
 #define SEQUENCER_SLOTS 8
 #define DEFER_SLOTS 32
+#include <stdio.h>
+#ifndef TULIP_AUDIO_WASM
 #include "py/mphal.h"
 #include "py/runtime.h"
-#include <stdio.h>
 #include "polyfills.h"
+#endif
 #ifndef AMY_IS_EXTERNAL
 #include "amy.h"
 #else
 extern uint32_t sequencer_tick_count;
 #define AMY_SEQUENCER_PPQ 48
 #endif
+#ifndef TULIP_AUDIO_WASM
 extern uint32_t sequencer_period[SEQUENCER_SLOTS];
 extern uint32_t sequencer_tick[SEQUENCER_SLOTS];
 
@@ -40,6 +50,15 @@ extern int64_t defer_sysclock[DEFER_SLOTS];
 void tsequencer_init();
 // The Python side of a tick: deferred calls and tulip.seq_add_callback().
 void tulip_amy_sequencer_hook(uint32_t tick_count);
+#endif  // !TULIP_AUDIO_WASM
+
+#ifdef TULIP_AUDIO_WASM
+// AMY's web build calls these (AMY_WEB_CONFIG_HOOK, AMY_WEB_MAIN_LOOP_HOOK):
+// the first on the config before amy_start(), the second from the browser's
+// main thread, where the page's JS can be reached.
+void tulip_audio_wasm_config(amy_config_t *config);
+void tulip_audio_wasm_main_loop(void);
+#endif
 
 #ifndef AMY_IS_EXTERNAL
 #define TSEQ_MIDI_PPQ 24  // MIDI clocks per quarter note

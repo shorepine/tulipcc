@@ -6,6 +6,12 @@
 #include <string.h>
 #include <ctype.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
+#ifndef TULIP_AUDIO_WASM   // the Python side: not in the web's audio wasm
+
 MP_REGISTER_ROOT_POINTER(mp_obj_t sequencer_callbacks[SEQUENCER_SLOTS]);
 uint32_t sequencer_period[SEQUENCER_SLOTS];
 uint32_t sequencer_tick[SEQUENCER_SLOTS];
@@ -47,6 +53,8 @@ void tsequencer_init() {
     for(uint8_t i=0;i<SEQUENCER_SLOTS;i++) { MP_STATE_PORT(sequencer_callbacks)[i] = NULL; sequencer_period[i] = 0; sequencer_tick[i] = 0; }
     for(uint8_t i=0;i<DEFER_SLOTS;i++) { MP_STATE_PORT(defer_callbacks)[i] = NULL; defer_sysclock[i] = 0; }
 }
+
+#endif  // !TULIP_AUDIO_WASM
 
 #ifndef AMY_IS_EXTERNAL
 
@@ -324,9 +332,26 @@ static bool slot_due(int32_t slot, bool *one_shot)
 // MIDI clock out, when we are the clock master (AMY_MIDI_SYNC_SEND): Timing
 // Clock (F8) at 24 PPQ, Start (FA) and Stop (FC) with the transport.
 
+#ifdef __EMSCRIPTEN__
+// The tick clock runs in the AudioWorklet's thread, and midi_out() can only
+// reach the page's MIDI output from the browser's main thread.  Queue the
+// bytes here; tulip_audio_wasm_main_loop() sends them.
+#define CLOCK_OUT_QUEUE_LEN 64
+static volatile uint8_t clock_out_queue[CLOCK_OUT_QUEUE_LEN];
+static volatile uint8_t clock_out_write = 0;
+static volatile uint8_t clock_out_read = 0;
+
+static void realtime_out(uint8_t byte) {
+    uint8_t next = (clock_out_write + 1) % CLOCK_OUT_QUEUE_LEN;
+    if (next == clock_out_read) return;   // full: drop rather than block audio
+    clock_out_queue[clock_out_write] = byte;
+    clock_out_write = next;
+}
+#else
 static void realtime_out(uint8_t byte) {
     midi_out(&byte, 1);
 }
+#endif
 
 static bool clock_out_enabled(void) { return sync_mode == AMY_MIDI_SYNC_SEND; }
 
@@ -386,7 +411,11 @@ static void process_tick(void) {
         slot = next;
     }
     wire_firing = was_firing;
+#ifndef TULIP_AUDIO_WASM
     tulip_amy_sequencer_hook(tick_count);
+#endif
+    // (In the audio wasm the Python side is in another wasm; the main thread
+    // replays the ticks to the page: tulip_audio_wasm_main_loop().)
 }
 
 static uint64_t now_us(void) { return amy_sysclock64() * 1000ULL; }
@@ -529,5 +558,42 @@ void tsequencer_install(amy_config_t *config) {
     config->amy_external_reset_hook = tseq_reset_hook;
     config->amy_external_midi_realtime_hook = tseq_midi_realtime;
 }
+
+#ifdef TULIP_AUDIO_WASM
+// The web's audio wasm has only the sequencer to install: the editor's link
+// talks to a real board over MIDI, never to the AMY in the page.
+void tulip_audio_wasm_config(amy_config_t *config) {
+    tsequencer_install(config);
+    config->amy_external_message_hook = tseq_message_hook;
+    config->amy_external_wire_command_hook = tseq_wire_command_hook;
+}
+
+// From the browser's main thread: replay the ticks counted since the last
+// call to the page's amy_sequencer_js_hook, and send queued MIDI clock.
+void tulip_audio_wasm_main_loop(void) {
+    static uint32_t last_reported_tick = 0;
+    uint32_t tick = tick_count;
+    if (tick < last_reported_tick) last_reported_tick = tick;   // the count was reset
+    // More than a second behind (the page was in the background and this loop
+    // paused): skip ahead rather than fire a burst of stale ticks.
+    if (amy_global.us_per_tick > 0) {
+        uint32_t ticks_per_sec = 1000000 / amy_global.us_per_tick;
+        if (tick - last_reported_tick > ticks_per_sec) last_reported_tick = tick - ticks_per_sec;
+    }
+    while (last_reported_tick < tick) {
+        ++last_reported_tick;
+        EM_ASM({
+            if (typeof amy_sequencer_js_hook === 'function') {
+                amy_sequencer_js_hook($0);
+            }
+        }, last_reported_tick);
+    }
+    while (clock_out_read != clock_out_write) {
+        uint8_t byte = clock_out_queue[clock_out_read];
+        clock_out_read = (clock_out_read + 1) % CLOCK_OUT_QUEUE_LEN;
+        midi_out(&byte, 1);
+    }
+}
+#endif
 
 #endif  // !AMY_IS_EXTERNAL

@@ -7,7 +7,9 @@
 
 
 #include "tsequencer.h"
+#ifndef AMY_IS_EXTERNAL
 #include "amyboard_link.h"
+#endif
 #include "polyfills.h"
 #include "py/mphal.h"
 #include "py/runtime.h"

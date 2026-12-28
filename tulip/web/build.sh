@@ -21,10 +21,8 @@ timestamp=$(date +%Y%m%d%H%M%S)
 # once and sets SKIP_AMY_WEB=1 so this run reuses amy/build/ instead of
 # recompiling the identical WASM a second time.
 if [ -z "${SKIP_AMY_WEB:-}" ]; then
-  cd ../../amy
-  make web
-  #make docs/amy-audioin.js
-  cd ../tulip/web
+  # AMY plus Tulip's sequencer: see ../shared/build_audio_wasm.sh.
+  ../shared/build_audio_wasm.sh
 fi
 
 # Ship editable copies of the built-in apps as /sys/ex/my_*.py (baked into

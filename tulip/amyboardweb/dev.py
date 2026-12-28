@@ -125,8 +125,9 @@ def full_build(skip_amy=False):
     if skip_amy:
         print("[dev] Skipping AMY build (make web) — caller already built it.")
     else:
+        # AMY plus Tulip's sequencer: see ../shared/build_audio_wasm.sh.
         print("[dev] Building AMY (make web) …")
-        subprocess.run(["make", "web"], cwd=AMY_DIR, check=True)
+        subprocess.run([os.path.join(AMY_DIR, "..", "tulip", "shared", "build_audio_wasm.sh")], check=True)
 
     # Copy generated JS files from the amy submodule into static/. These are
     # committed outputs in amy/src (regenerated there by `make c-api`, kept
