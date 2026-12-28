@@ -161,8 +161,7 @@ STATIC mp_obj_t tulip_amy_pcm_buffer(size_t n_args, const mp_obj_t *args) {
 STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_amy_pcm_buffer_obj, 1, 1, tulip_amy_pcm_buffer);
 
 STATIC mp_obj_t tulip_sequencer_start(void) {
-    extern void sequencer_midi_start(void);
-    sequencer_midi_start();
+    tseq_start();
     return mp_const_none;
 }
 STATIC MP_DEFINE_CONST_FUN_OBJ_0(tulip_sequencer_start_obj, tulip_sequencer_start);
@@ -260,7 +259,7 @@ STATIC mp_obj_t tulip_seq_ticks(size_t n_args, const mp_obj_t *args) {
 #ifdef AMY_IS_EXTERNAL
     return mp_obj_new_int(sequencer_tick_count);
 #else
-    return mp_obj_new_int(amy_global.sequencer_tick_count);
+    return mp_obj_new_int(tseq_ticks());
 #endif
 }
 
