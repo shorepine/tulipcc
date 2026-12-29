@@ -127,6 +127,7 @@ endif()
 
 list(APPEND MICROPY_SOURCE_PORT
     ${MICROPY_PORT_DIR}/main.c
+    ${TULIP_SHARED_DIR}/mspi_startup_wait.c
     ${MICROPY_PORT_DIR}/help.c
     ${MICROPY_PORT_DIR}/build/lv_mpy.c
     ${MICROPY_PORT_DIR}/network_common.c
@@ -387,6 +388,13 @@ target_compile_options(${MICROPY_TARGET} PUBLIC
 
 target_link_options(${MICROPY_TARGET} PUBLIC
      ${MICROPY_LINK_TINYUSB}
+)
+
+# Let cache loads finish before startup changes the flash clock: see
+# mspi_startup_wait.c.
+target_link_options(${MICROPY_TARGET} PUBLIC
+    -Wl,--wrap=mspi_timing_flash_tuning
+    -Wl,--wrap=mspi_timing_enter_low_speed_mode
 )
 
 # Add additional extmod and usermod components.
