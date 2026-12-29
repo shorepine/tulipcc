@@ -256,7 +256,7 @@ The example keeps to the core of each stage. Directions a host can take it:
   (or its complementary high-pass) before the peak, so a compressor reacts
   to the kick and not to the hats.
 - **A release synced to the tempo**: derive `release_ms` from
-  `amy_global.tempo` and a note length whenever the tempo changes.
+  your host's tempo and a note length whenever the tempo changes.
 - **A note-selective trigger**: latch the pitch output as described above.
 - **A limiter on the sum**: the same pattern at the last bus, solving one
   gain for all buses from their weighted sum, with one sub-block of

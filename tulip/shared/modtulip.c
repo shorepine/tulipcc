@@ -37,7 +37,7 @@
 
 #ifndef __EMSCRIPTEN__
 // Generated MicroPython wrappers for AMY's table-driven C API (tulip.amy_send,
-// tulip.amy_ticks_ms, tulip.amy_get_synth_commands, ...). On web these are
+// tulip.amy_time_ms, tulip.amy_get_synth_commands, ...). On web these are
 // compiled out; the JS passthrough (amy/src/amy_c_api.generated.js) installs
 // the same names at runtime. Regenerate in amy/ with `make c-api`.
 #include "amy_c_api_mp.inc"
@@ -1955,7 +1955,7 @@ STATIC const mp_rom_map_elem_t tulip_module_globals_table[] = {
     // link needed, so it exists on every target including web.
     { MP_ROM_QSTR(MP_QSTR_amy_message), MP_ROM_PTR(&tulip_amy_message_obj) },
 #ifndef __EMSCRIPTEN__
-    // Generated table-driven AMY C API entries (amy_send, amy_ticks_ms,
+    // Generated table-driven AMY C API entries (amy_send, amy_time_ms,
     // amy_get_synth_commands, amy_dump_state, ...). Regenerate in amy/ with
     // `make c-api`.
 #include "amy_c_api_mp_table.inc"

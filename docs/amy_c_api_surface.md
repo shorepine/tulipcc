@@ -26,7 +26,7 @@ Legend for the platform columns: **Py** = pyamy.c, **MP** = modtulip.c,
 |---|---|---|---|---|
 | `void amy_add_message(char*)` | ✅ `send_wire` | ✅ `tulip.amy_send` | ✅ cwrap `['string']` → `amy_js_message` module | `amy.override_send` routes to each |
 | `void amy_add_message_from_sysex(char*)` | ✅ `send_wire_from_sysex` | ✅ inside `tulip.amy_send_sysex` (ring-buffer slot + AK ack) | ➖ (web sends sysex *to* hardware instead) | — |
-| `uint32_t amy_sysclock()` | ✅ `ticks_ms` | ✅ `tulip.amy_ticks_ms` | ✅ cwrap → `amy_sysclock` module → `tulip.amy_ticks_ms`, `amy.ticks_ms` | `tulip.amy_ticks_ms()` everywhere |
+| `uint32_t amy_sysclock()` | ✅ `time_ms` | ✅ `tulip.amy_time_ms` | ✅ cwrap → `amy_sysclock` module → `tulip.amy_time_ms`, `amy.time_ms` | `tulip.amy_time_ms()` everywhere |
 | `void amy_reset_sysclock()` | ➖ | ➖ | ➖ | C hosts only; see note below |
 | `float amy_get_render_load()` | ✅ `render_load` | ✅ `tulip.amy_render_load` | ❌ missing on web | |
 | `void amy_set_render_load_threshold(float)` | ✅ | ✅ `tulip.amy_set_render_load_threshold` | ❌ missing on web | |
@@ -101,7 +101,7 @@ generated from a field map later.
   same. The C function exists for C hosts.
 - Input-buffer functions: exported to WASM but the JS side has rotted into
   comments.
-- Naming: `ticks_ms` (Py) vs `tulip.amy_ticks_ms` (MP) vs `amy.ticks_ms` (web
+- Naming: `time_ms` (Py) vs `tulip.amy_time_ms` (MP) vs `amy.time_ms` (web
   monkey-patch in start_amyboard, but *not* in tulip web's start_tulip).
 
 ## Calling conventions actually in use
@@ -142,7 +142,7 @@ the "generate bindings from a table at build time" pattern in AMY — see also
 
 ```yaml
 - name: amy_sysclock
-  py_name: ticks_ms          # exposed as amy.ticks_ms / tulip.amy_ticks_ms
+  py_name: time_ms          # exposed as amy.time_ms / tulip.amy_time_ms
   args: []
   ret: u32
   platforms: [cpython, micropython, web]

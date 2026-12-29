@@ -7,13 +7,13 @@
 // It reaches AMY through AMY's host hooks, set by tsequencer_install():
 //   block start     the 48 PPQ tick clock, on AMY's sample clock
 //   wire message    H<tick>[,<period>[,<tag>]]<message>   (ticks=)
-//   z command       zY<0|1> transport, zC<0|1|2> MIDI clock sync
+//   z command       zY<0|1> transport, zC<0|1|2> MIDI clock sync, zB<bpm> tempo
 //   reset           RESET_SEQUENCER clears every event
 //   MIDI realtime   F8/FA/FC when following an external clock
-// RESET_TIMEBASE zeroes the tick count, and the tempo is AMY's global one.
+// RESET_TIMEBASE zeroes the tick count.
 //
-// AMY keeps the tempo, as the length of a tick (amy_global.us_per_tick), for
-// PCM fit; the tick count, the PPQ and everything else here is ours.
+// AMY has no tempo and no ticks: the tempo, the tick count and the PPQ are
+// all ours.  amy.send(tempo=) reaches here as zB<bpm>.
 //
 // On the web AMY runs apart from MicroPython, as its own wasm in an
 // AudioWorklet.  This file is compiled into BOTH there: into the audio wasm
@@ -37,6 +37,7 @@
 #else
 extern uint32_t sequencer_tick_count;
 #endif
+#define TSEQ_DEFAULT_BPM 108.0f
 #ifndef AMY_SEQUENCER_PPQ
 #define AMY_SEQUENCER_PPQ 48
 #endif
@@ -90,6 +91,8 @@ void tseq_stop(void);
 bool tseq_running(void);
 // AMY_MIDI_SYNC_OFF, _FOLLOW (take F8/FA/FC from MIDI in) or _SEND (send them).
 void tseq_midi_sync(uint8_t mode);
+void tseq_set_tempo(float bpm);   // quarter notes a minute; what zB<bpm> sets
+float tseq_tempo(void);
 uint32_t tseq_count(void);    // events stored
 void tseq_debug(void);
 #endif

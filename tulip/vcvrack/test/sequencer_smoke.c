@@ -70,6 +70,9 @@ void midi_out(uint8_t *bytes, uint16_t len) {
     }
 }
 
+#ifndef AMY_SEQUENCER_PPQ
+#define AMY_SEQUENCER_PPQ 48   // the sequencer's; AMY has no ticks
+#endif
 static float ticks_per_s(float bpm) { return bpm * AMY_SEQUENCER_PPQ / 60.0f; }
 
 int main(void) {
@@ -96,13 +99,24 @@ int main(void) {
     CHECK(amyboard_vcv_cv_out[1] > 0.5f, "amy.sequencer_ticks() reads the same count");
     amyboard_vcv_exec("amyboard.cv_out(0.0, 1)");
     render_ms(100);
-    wire("j150Z");
+    wire("zB150Z");
     render_ms(100);
     t0 = tseq_ticks();
     render_ms(2000);
     got = (tseq_ticks() - t0) / 2.0f;
     CHECK(fabsf(got - ticks_per_s(150)) < 4, "tempo= moves it (%.1f/s at 150)", got);
-    wire("j120Z");
+    amyboard_vcv_exec("import amy\namy.send(tempo=90)\n");
+    render_ms(100);
+    t0 = tseq_ticks();
+    render_ms(2000);
+    got = (tseq_ticks() - t0) / 2.0f;
+    CHECK(fabsf(got - ticks_per_s(90)) < 4, "amy.send(tempo=) from Python moves it (%.1f/s at 90)", got);
+    amyboard_vcv_exec("import amy, tulip, amyboard\n"
+                      "amyboard.cv_out(1.0 if abs(amy.time_ms() - tulip.amy_ticks_ms()) < 50 and amy.time_ms() > 0 else 0.0, 1)\n");
+    render_ms(100);
+    CHECK(amyboard_vcv_cv_out[1] > 0.5f, "amy.time_ms() and the old tulip.amy_ticks_ms() read AMY's clock");
+    amyboard_vcv_exec("amyboard.cv_out(0.0, 1)\ntulip.seq_bpm(120)\n");
+    render_ms(100);
 
     printf("ticks= on the wire\n");
     uint32_t n0 = tseq_count();

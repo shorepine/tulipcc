@@ -165,7 +165,6 @@ Send a message to AMY using named parameters. This mirrors AMY's Python API — 
 | `bp0` | string | Breakpoint envelope 0 (time,val pairs) |
 | `bp1` | string | Breakpoint envelope 1 |
 | `volume` | float | Global volume |
-| `tempo` | float | Tempo in BPM, for PCM `fit` |
 | `chorus` | string | Chorus settings |
 | `reverb` | string | Reverb settings |
 | `echo` | string | Echo/delay settings |

@@ -10,6 +10,8 @@ AMY 1.3.0 is smaller. It does synthesis, effects, MIDI and CV, and it plays an e
 | Gone from AMY | What to use |
 | --- | --- |
 | The sequencer: `ticks=` (wire `H`), tags, repeating patterns, `sequencer_run` (`zY`), `amy.sequencer_ticks()`, `amy_external_sequencer_hook`, `max_sequencer_tags` | `time=` and `time_delta=`, below. Keep the pattern in your own code and schedule a little ahead |
+| `tempo` (wire `j`), and `fit` in ticks | `fit` in milliseconds; keep the tempo in your own code |
+| `amy.ticks_ms()` | `amy.time_ms()`, the same millisecond clock |
 | MIDI clock sync: `external_midi_sync` (`zC`), `amy_external_midi_sync()`, MIDI clock out | `amy_external_midi_realtime_hook` to read clock, `midi_out()` to send it |
 | Samples over the wire: `z<preset>,<frames>,...` followed by base64 chunks | `amy.load_sample()` still works where Python is linked to AMY. From C, `amy_pcm_alloc()` and `amy_pcm_write()`. For an AMY at the far end of a link, `disk_sample` |
 | File transfer and device control: `transfer_file` (`zT`), `zD`, `zP`, `zB`, `zI`, and the hooks `amy_external_file_transfer_done_hook`, `amy_external_exec_hook`, `amy_external_reboot_hook` | These are AMYboard's, and live in its firmware now. The bytes on the wire to an AMYboard are the same |
@@ -22,7 +24,7 @@ One-off events move straight across. Times are milliseconds now, not ticks:
 # before
 amy.send(osc=0, note=50, vel=1, ticks=amy.sequencer_ticks() + 96)
 # after: absolute, on AMY's clock...
-amy.send(osc=0, note=50, vel=1, time=amy.ticks_ms() + 1000)
+amy.send(osc=0, note=50, vel=1, time=amy.time_ms() + 1000)
 # ...or relative
 amy.send(osc=0, note=50, vel=1, time_delta=1000)
 ```
@@ -33,7 +35,9 @@ Repeating events (`ticks="tick,period,tag"`) have no replacement inside AMY. Kee
 
 A message that starts with `H` is now dropped with a warning (once), unless a host has taken it in `amy_external_message_hook`.
 
-`tempo` is still there. It sets the length of a tick for PCM `fit`, and can now be set per bus or per synth.
+`tempo` (wire `j`) is gone as well, and with it the last thing in AMY measured in ticks: PCM `fit` is now a length in milliseconds. Where you sent `fit=96` at 120 BPM (96 ticks, two beats), send `fit=1000`. In general `fit_ms = fit_ticks * 60000 / (bpm * 48)`. A `fit` note no longer follows a tempo change while it sounds; it keeps the length it started with.
+
+`amy.time_ms()` is now `amy.time_ms()`. It was always a millisecond clock and never counted ticks.
 
 ### If you embed AMY in C
 

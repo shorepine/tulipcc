@@ -43,7 +43,7 @@ usage = tulip.cpu() # or use tulip.cpu(1) to show more detail in a connected UAR
 
 ms = tulip.ticks_ms() # returns the milliseconds since epoch, aka Arduino millis() 
 
-ms = tulip.amy_ticks_ms() # returns the audio engine's ms since boot
+ms = amy.time_ms() # returns the audio engine's ms since boot (tulip.amy_ticks_ms() still works)
 
 board = tulip.board() # Returns the board type, e.g. "TDECK", "N16R8" etc
 ```

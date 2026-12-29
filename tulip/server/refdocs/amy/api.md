@@ -93,7 +93,7 @@ needed.
 |---|---|---|---|---|
 | `amy.send_wire(message)` | `void amy_add_message(char * message)` | `tulip.amy_send` | — | Send a wire-protocol message to AMY |
 | `amy.send_wire_from_sysex(message)` | `void amy_send_wire_from_sysex(char * message)` | `tulip.amy_send_wire_from_sysex` | — | Send a wire message marked as arriving by sysex, for a host message hook |
-| `amy.ticks_ms()` | `uint32_t amy_sysclock()` | `tulip.amy_ticks_ms` | — | Read the AMY millisecond clock |
+| `amy.time_ms()` | `uint32_t amy_sysclock()` | `tulip.amy_time_ms` | — | Read the AMY millisecond clock |
 | `amy.render_load()` | `float amy_get_render_load()` | `tulip.amy_render_load` | `render_load` | Smoothed fraction of real time AMY spends rendering (0..1) |
 | `amy.set_render_load_threshold(threshold)` | `void amy_set_render_load_threshold(float threshold)` | `tulip.amy_set_render_load_threshold` | `set_render_load_threshold` | Set the render-load fraction that trips the overload failsafe (0 disables) |
 | `amy.bleep(start=0)` | `void amy_bleep(uint32_t start)` | `tulip.amy_bleep` | `bleep` | Play the startup bleep |
@@ -377,7 +377,7 @@ sub-letter after `p` addresses a PCM parameter instead.
 | code | AMY parameter | Python/JS keyword | type | description |
 | ---- | ------------- | ----------------- | ---- | ----------- |
 | `po`   | `sample_offset` | `sample_offset` | uint 0 to BLOCK_SIZE-1 | PCM only. Start this note-on at a sample offset *within* the render block it fires in, leaving the head of the block silent. Events fire on block (256-sample) boundaries; `sample_offset` supplies the sub-block remainder, so slices of arbitrary length can be scheduled to butt-join sample-accurately (e.g. reconstructing a chopped break with no gaps). Sticky per osc like other params; set 0 to clear. |
-| `pF`   | `fit_ticks` | `fit` | float | PCM only, in-memory presets. Engage the granular time/pitch engine at the next note-on. `fit=N` (N>0): play the sample in exactly N ticks (48 per quarter note, at the tempo) with a pitch-invariant time stretch; `note` still transposes without changing duration. Because the target is in ticks, it tracks `tempo` *while the note is sounding*, not just at note-on: change the tempo mid-note and the stretch rate follows, so the note still ends N ticks after it started. `fit=0`: time-invariant pitch shift — `note` transposes but the sample keeps its original duration. `fit=-1`: turn the engine off. Non-destructive and real-time (~2.5x the render cost of plain PCM). |
+| `pF`   | `fit_ms` | `fit` | float, ms | PCM only, in-memory presets. Engage the granular time/pitch engine at the next note-on. `fit=N` (N>0): play the sample in exactly N milliseconds with a pitch-invariant time stretch; `note` still transposes without changing duration. The length is fixed at note-on. To fit a sample to a number of beats, work the milliseconds out from your own tempo: `fit = beats * 60000 / bpm`. `fit=0`: time-invariant pitch shift — `note` transposes but the sample keeps its original duration. `fit=-1`: turn the engine off. Non-destructive and real-time (~2.5x the render cost of plain PCM). |
 | `pS`   | `fit_search` | `fit_search` | uint frames, 0 to 512 | PCM only, and only meaningful while the `fit` engine is running. Half-width, in input frames, of the WSOLA correlation search that aligns each new grain against the one still playing (see `fit` below). Default 64; `0` turns the search off entirely, leaving a fixed-grid overlap-add. Read every block, so it can be changed while a note sounds. Clamped to 512. |
 
 Two parameters turn AMY's PCM oscillators into a "real" sampler (see
@@ -393,11 +393,10 @@ Two parameters turn AMY's PCM oscillators into a "real" sampler (see
   the preset's native rate exactly in that case.
 
 - **`fit` (`pF`)** decouples duration from pitch, non-destructively, at
-  note-on time. `fit=N` plays the sample over exactly N ticks (48 per quarter note at the tempo)
-  (so it tracks `tempo`, including tempo changes that land part-way
-  through a note -- the timeline rate is rescaled in the render loop, so
-  a sounding note re-aims at the same tick rather than finishing at the
-  tempo it started under) without changing pitch; `fit=0` changes pitch
+  note-on time. `fit=N` plays the sample over exactly N milliseconds
+  without changing pitch (AMY has no tempo: a host that works in beats
+  sends `beats * 60000 / bpm`, and a note already sounding keeps the
+  length it started with); `fit=0` changes pitch
   (via `note`) without changing duration. The engine is a fixed-point
   granular overlap-add (two 1024-sample Hann grains, 50% overlap) with a
   WSOLA-style correlation search aligning each new grain's phase against
@@ -439,10 +438,10 @@ Two parameters turn AMY's PCM oscillators into a "real" sampler (see
 a "drop the playhead into the middle of a loop" transport needs. `phase` sets
 the note-on's start frame (`start_frame / 2^23`) and the stretcher picks the
 input up from there — but it stretches *whatever input is left* over
-*whatever `fit` it is given*, so `fit` has to be the REMAINING ticks, not the
+*whatever `fit` it is given*, so `fit` has to be the REMAINING time, not the
 clip's full length; pass the full value and the tail plays at half speed.
 Entering a 16-beat loop at its midpoint is `phase = (frames/2) / 2^23` with
-`fit` set to 8 beats of ticks, and it ends on the same grid line the
+`fit` set to 8 beats in ms, and it ends on the same grid line the
 uninterrupted loop would have.
 
 ### WAVETABLE wave type
@@ -512,9 +511,8 @@ At bus scope only the constant term of `GD`/`GM` is used; a bus sum has no per-n
 
 | Wire code   | C `amy_event` | Python / JS   | Type-range  | Notes                                 |
 | ------ | -------- | ---------- | ----------  | ------------------------------------- |
-| `t`    | (wire only) | `time` | uint | Play the rest of this message at an absolute time, in ms on the `amy.ticks_ms()` / `amy_sysclock()` clock. One-off: no repeat, no tag. Must be the first command of the message. The message is stored unparsed and parsed when due, so voices are allocated at play time. A time that is now or past plays at once. `reset=RESET_EVENTS` drops what is pending. |
+| `t`    | (wire only) | `time` | uint | Play the rest of this message at an absolute time, in ms on the `amy.time_ms()` / `amy_sysclock()` clock. One-off: no repeat, no tag. Must be the first command of the message. The message is stored unparsed and parsed when due, so voices are allocated at play time. A time that is now or past plays at once. `reset=RESET_EVENTS` drops what is pending. |
 | `q`    | (wire only) | `time_delta` | uint | As `t`, but relative: play the rest of this message this many ms after AMY receives it. `amy.send(synth=1, note=60, vel=0, time_delta=300)` sent with a note-on ends the note 300 ms later. In a message a host's sequencer plays later, it counts from when the sequencer plays it. From C, set `amy_event.time` or `amy_event.time_delta`: an event for a future time is rewritten as its wire string and parked the same way. |
-| `j`    | `tempo` | `tempo`  | float | Tempo in BPM (quarter notes). Defaults to 108.0. Sent alone it is the global tempo: the default for PCM `fit`, and what a host's sequencer reads. Sent with an `osc` or `synth` it is that PCM osc's own tempo for `fit`; sent with only a `bus` it is the tempo for `fit` players on that bus. A `fit` note uses its osc's tempo, else its bus's, else the global one, and follows changes while it sounds. `tempo=0` at osc or bus scope clears it. |
 | `N`    | `latency_ms`| `latency_ms` | uint | Sets latency in ms. default 0 (see LATENCY) |
 | `s`    | `pitch_bend` | `pitch_bend` | float | Sets the global pitch bend, by default modifying all note frequencies by (fractional) octaves up or down |
 | `V`    | `volume`| `volume` | float  | Volume knob for the addressed bus (`bus`/`y`, default 0) in the final mixdown, default 1.0 |

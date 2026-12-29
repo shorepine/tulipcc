@@ -75,7 +75,7 @@ def amy_init_source(sha: str) -> str:
 # just before patch_string, which stays last.
 HOST_LEADING = [("ticks", "HL")]
 HOST_CODES = [("transfer_file", "zTL"), ("sequencer_run", "zYI"),
-              ("external_midi_sync", "zCI")]
+              ("external_midi_sync", "zCI"), ("tempo", "zBF")]
 
 
 def kw_map_list(src: str) -> list[tuple[str, str]]:

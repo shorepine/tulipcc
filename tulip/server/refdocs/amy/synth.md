@@ -222,14 +222,14 @@ There are two ways to name the time, both in milliseconds:
 
 | Python | Wire | Meaning |
 | --- | --- | --- |
-| `time=ms` | `t` | Absolute, on AMY's own clock, `amy.ticks_ms()` (`amy_sysclock()` in C) |
+| `time=ms` | `t` | Absolute, on AMY's own clock, `amy.time_ms()` (`amy_sysclock()` in C) |
 | `time_delta=ms` | `q` | Relative: this long after AMY receives the message |
 
 ```python
 amy.send(osc=0, wave=amy.SAW_UP, eg0="0,1,500,0,500,0")   # Pluck tone
 amy.send(osc=0, note=50, vel=1)                            # now
 amy.send(osc=0, note=50, vel=0, time_delta=300)            # its note-off, sent along with it
-amy.send(osc=0, note=57, vel=1, time=amy.ticks_ms() + 1000)   # a second from now
+amy.send(osc=0, note=57, vel=1, time=amy.time_ms() + 1000)   # a second from now
 ```
 
 AMY's clock counts rendered samples, so scheduling is exact to the audio block and works the same in real time and in offline rendering.
@@ -246,7 +246,7 @@ A loop is the host's job: keep a short lookahead and schedule the next few event
 
 ```python
 eighth = 250   # ms: 120 bpm
-now = amy.ticks_ms() + 100
+now = amy.time_ms() + 100
 for step in range(64):
     amy.send(synth=10, note=42, vel=1, time=now + step * eighth)          # hat
     if step % 4 == 0:
@@ -267,7 +267,7 @@ amy_add_event(&e);
 
 ### Tempo
 
-AMY keeps a tempo, in quarter notes a minute, for the one thing in it that is measured in musical time: PCM `fit`, which stretches a sample to a number of ticks at 48 ticks per quarter note. The tempo defaults to 108 BPM and is set with `amy.send(tempo=120)`. Sent with `bus=` or `synth=` it applies to that bus's or that synth's samples only, so samples can run at different tempos at once; see `fit` in [api.md](api.md).
+AMY has no tempo. Every time in AMY is in milliseconds: `time`, `time_delta`, and PCM `fit`, which stretches a sample to a length in ms. A program that thinks in beats keeps its own tempo and converts: a beat is `60000 / bpm` ms, so a four-beat loop at 120 BPM is `fit=2000`. See `fit` in [api.md](api.md).
 
 ## Core oscillators
 

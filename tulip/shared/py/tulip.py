@@ -12,9 +12,16 @@ import amy
 # Keep in step with HOST_LEADING / HOST_CODES in tulip/shared/gen_amy_kwmap.py,
 # the C copy of the map that tulip.amy_message() walks.
 amy.add_wire_codes([('ticks', 'HL')], leading=True)
-amy.add_wire_codes([('transfer_file', 'zTL'), ('sequencer_run', 'zYI'), ('external_midi_sync', 'zCI')])
+amy.add_wire_codes([('transfer_file', 'zTL'), ('sequencer_run', 'zYI'), ('external_midi_sync', 'zCI'), ('tempo', 'zBF')])
+# AMY has no ticks; the sequencer's are 48 to a quarter note.
+amy.AMY_SEQUENCER_PPQ = 48
 # The tick count is the sequencer's too.
 amy.sequencer_ticks = seq_ticks
+# AMY's clock is amy.time_ms() now; the old names still work here. Looked up
+# when called: this file can run while amy is still being imported.
+def amy_ticks_ms():
+    return amy.time_ms()
+amy.ticks_ms = amy_ticks_ms
 
 def transfer_file(source_filename, dest_filename=None):
     """Send a file to a board over the editor link (zT), as amy.transfer_file()
@@ -120,7 +127,7 @@ def save_synth_state(fn=None):
     w.close()
     print("Saved %d synth commands to %s" % (len(raws), fn))
 
-# Wrapper around AMY tempo to store it
+# Wrapper around the sequencer tempo to store it
 amy_bpm = 108
 def seq_bpm(bpm=None):
     global amy_bpm

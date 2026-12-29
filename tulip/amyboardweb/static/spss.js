@@ -918,7 +918,7 @@ window.amy_shared_close = function(handle) {
 var _amy_wasm_ready = null;
 var amy_c_api = null;
 if (typeof amyModule === 'function') _amy_wasm_ready = amyModule().then(async function(am) {
-  // Table-driven C API bridge (send_wire, ticks_ms, get_synth_commands, ...).
+  // Table-driven C API bridge (send_wire, time_ms, get_synth_commands, ...).
   // amy_c_api_bind ships inside amy.js (amy/src/amy_c_api.generated.js,
   // regenerate in amy/ with `make c-api`). The lifecycle/audio-worklet starters
   // below are web-only setup and stay hand-wrapped.
@@ -940,7 +940,7 @@ if (typeof amyModule === 'function') _amy_wasm_ready = amyModule().then(async fu
   // RESET_TIMEBASE is an ordinary AMY event and amy's C API doesn't bind
   // reset_sysclock, so send the event.
   amy_reset_sysclock = function() { amy_add_message('S' + AMY.RESET_TIMEBASE + 'Z'); };
-  amy_sysclock = amy_c_api.ticks_ms;
+  amy_sysclock = amy_c_api.time_ms;
   amy_process_single_midi_byte = amy_c_api.process_single_midi_byte;
   amy_start_web_no_synths();
   amy_module = am;

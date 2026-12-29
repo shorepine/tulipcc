@@ -108,6 +108,18 @@ static uint8_t clock_out_phase = 0;
 static volatile bool wire_firing = false;
 
 uint32_t tseq_ticks(void) { return tick_count; }
+
+// The tempo is the sequencer's own: AMY has none.
+static float tempo_bpm = TSEQ_DEFAULT_BPM;
+static uint32_t us_per_tick = (uint32_t)(60000000.0f / (TSEQ_DEFAULT_BPM * (float)AMY_SEQUENCER_PPQ));
+
+void tseq_set_tempo(float bpm) {
+    if (!(bpm > 0)) return;   // zero, negative, NaN
+    tempo_bpm = bpm;
+    us_per_tick = (uint32_t)(60000000.0f / (bpm * (float)AMY_SEQUENCER_PPQ));
+    if (us_per_tick < 50) us_per_tick = 50;   // keep a tick a sane length
+}
+float tseq_tempo(void) { return tempo_bpm; }
 bool tseq_running(void) { return seq_running; }
 
 static void tseq_alloc(uint32_t max_tags, uint32_t caps) {
@@ -468,8 +480,6 @@ static void tseq_block_start(void) {
     // More than a second behind (stopped and restarted, a long stall): skip
     // ahead instead of playing hundreds of backed-up ticks at once.
     if (now > next_tick_us + 1000000ULL) next_tick_us = now;
-    uint32_t us_per_tick = amy_global.us_per_tick;   // AMY's global tempo
-    if (us_per_tick < 50) us_per_tick = 50;
     while (now >= next_tick_us) {
         if (seq_running) process_tick();
         else clock_out_tick();
@@ -510,8 +520,15 @@ bool tseq_message_hook(char *message, bool from_sysex) {
     return true;
 }
 
-// AMY's z-command hook: zY<0|1> transport, zC<mode> MIDI clock sync.
+// AMY's z-command hook: zY<0|1> transport, zC<mode> MIDI clock sync,
+// zB<bpm> tempo.
 uint16_t tseq_wire_command_hook(char *arg) {
+    if (arg[0] == 'B') {
+        char *fend = arg + 1;
+        float bpm = strtof(arg + 1, &fend);
+        tseq_set_tempo(bpm);
+        return (uint16_t)(fend - arg);
+    }
     if (arg[0] != 'Y' && arg[0] != 'C') return 0;
     char *end = arg + 1;
     long v = strtol(arg + 1, &end, 10);
@@ -561,8 +578,8 @@ void tulip_audio_wasm_main_loop(void) {
     if (tick < last_reported_tick) last_reported_tick = tick;   // the count was reset
     // More than a second behind (the page was in the background and this loop
     // paused): skip ahead rather than fire a burst of stale ticks.
-    if (amy_global.us_per_tick > 0) {
-        uint32_t ticks_per_sec = 1000000 / amy_global.us_per_tick;
+    if (us_per_tick > 0) {
+        uint32_t ticks_per_sec = 1000000 / us_per_tick;
         if (tick - last_reported_tick > ticks_per_sec) last_reported_tick = tick - ticks_per_sec;
     }
     while (last_reported_tick < tick) {

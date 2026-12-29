@@ -24,7 +24,7 @@ var res_ptr_out = null;
 
 // Once AMY module is loaded, register its functions and start AMY (not yet audio, you need to click for that)
 amyModule().then(async function(am) {
-  // Table-driven C API bridge (send_wire, ticks_ms, get_synth_commands, ...).
+  // Table-driven C API bridge (send_wire, time_ms, get_synth_commands, ...).
   // amy_c_api_bind ships inside amy.js (amy/src/amy_c_api.generated.js,
   // regenerate in amy/ with `make c-api`). The lifecycle/audio-worklet starters
   // below are web-only setup and stay hand-wrapped.
@@ -47,7 +47,7 @@ amyModule().then(async function(am) {
   // reset_sysclock, so send the event. 16384 is RESET_TIMEBASE in
   // src/amy.h; this page has no AMY constants object to name it.
   amy_reset_sysclock = function() { amy_add_message('S16384Z'); };
-  amy_sysclock = amy_c_api.ticks_ms;
+  amy_sysclock = amy_c_api.time_ms;
   amy_process_single_midi_byte = amy_c_api.process_single_midi_byte;
   amy_start_web_no_synths();
   amy_bleep(0); // won't play until live audio starts
