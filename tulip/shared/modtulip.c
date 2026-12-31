@@ -415,10 +415,10 @@ STATIC mp_obj_t tulip_amy_send_sysex(size_t n_args, const mp_obj_t *args) {
     // off the boards sysex is played synchronously and this is never armed.
     char *slot = amyboard_link_next_sysex();
     if (slot) {
-        // Use _from_sysex variant so that during a file transfer,
-        // this data is routed to parse_transfer_message. Internal
-        // amy.send() calls (from sketch loop) use amy_add_message
-        // directly and bypass the transfer routing.
+        // Use the _from_sysex variant so that during a file transfer the
+        // link's message hook takes this as a chunk (amyboard_link.c).
+        // Internal amy.send() calls (from a sketch's loop) use
+        // amy_add_message directly and are never taken for one.
         amy_send_wire_from_sysex(slot);
     }
     // ACK the message AFTER processing. The sender (web) waits for this
@@ -429,11 +429,54 @@ STATIC mp_obj_t tulip_amy_send_sysex(size_t n_args, const mp_obj_t *args) {
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_amy_send_sysex_obj, 0, 1, tulip_amy_send_sysex);
 
+// disk_sample (zF): AMY would read the WAV on whichever thread parsed the
+// message, but here the file system is MicroPython's.  So the z-command hook
+// (amy_connector.c) takes zF, queues the request, and schedules this to do
+// the load on the MicroPython thread.
+#define DISK_SAMPLE_QUEUE 8
+static struct {
+    uint16_t preset;
+    uint8_t midinote;
+    char filename[MAX_FILENAME_LEN];
+} disk_sample_queue[DISK_SAMPLE_QUEUE];
+static volatile uint8_t disk_sample_write = 0;
+static volatile uint8_t disk_sample_read = 0;
+
 STATIC mp_obj_t tulip_pcm_load_file(size_t n_args, const mp_obj_t *args) {
-    int result = pcm_load_file();
+    int result = 0;
+    while (disk_sample_read != disk_sample_write) {
+        uint8_t i = disk_sample_read;
+        result = pcm_load_file(disk_sample_queue[i].preset, disk_sample_queue[i].filename,
+                               disk_sample_queue[i].midinote);
+        disk_sample_read = (i + 1) % DISK_SAMPLE_QUEUE;
+    }
     return mp_obj_new_int(result);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_pcm_load_file_obj, 0, 1, tulip_pcm_load_file);
+
+// AMY's z-command hook for zF<preset>,<filename>,<midinote>.  arg starts at
+// the 'F'.  Returns the characters used, 0 if it is not a zF.
+uint16_t tulip_disk_sample_wire_hook(char *arg) {
+    if (arg[0] != 'F') return 0;
+    extern uint16_t parse_list_file_params(char *message, uint32_t *preset, char *filename,
+                                           size_t filename_len, uint32_t *midinote);
+    uint32_t preset = 0, midinote = 0;
+    char filename[MAX_FILENAME_LEN];
+    uint16_t len = parse_list_file_params(arg + 1, &preset, filename, sizeof(filename), &midinote);
+    uint8_t next = (disk_sample_write + 1) % DISK_SAMPLE_QUEUE;
+    if (filename[0] != '\0' && next != disk_sample_read) {
+        uint8_t i = disk_sample_write;
+        disk_sample_queue[i].preset = (uint16_t)preset;
+        disk_sample_queue[i].midinote = (uint8_t)midinote;
+        strncpy(disk_sample_queue[i].filename, filename, MAX_FILENAME_LEN - 1);
+        disk_sample_queue[i].filename[MAX_FILENAME_LEN - 1] = '\0';
+        disk_sample_write = next;
+        mp_sched_schedule(MP_OBJ_FROM_PTR(&tulip_pcm_load_file_obj), mp_const_none);
+    } else if (filename[0] != '\0') {
+        fprintf(stderr, "disk_sample: too many loads waiting, dropped %s\n", filename);
+    }
+    return (uint16_t)(len + 1);
+}
 #endif
 
 #ifdef TULIP_USER_C_DSP

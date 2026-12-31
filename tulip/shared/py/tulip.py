@@ -5,6 +5,35 @@ from _tulip import *
 from upysh import cd, pwd
 import amy
 
+# File transfer over the editor link is Tulip's (amyboard_link.c), not AMY's,
+# and so is its wire code.  Teach amy.send() the keyword.  Keep in step with
+# HOST_CODES in tulip/shared/gen_amy_kwmap.py, the C copy of the map that
+# tulip.amy_message() walks.
+amy.add_wire_codes([('transfer_file', 'zTL')])
+
+def transfer_file(source_filename, dest_filename=None):
+    """Send a file to a board over the editor link (zT), as amy.transfer_file()
+    did. With amy.override_send set the file goes wherever that sends; with
+    none it comes back to this board's own file system."""
+    import os, ubinascii
+    if dest_filename is None:
+        dest_filename = source_filename
+    file_size = os.stat(source_filename)[6]
+    amy.send(transfer_file="%s,%d" % (dest_filename, file_size))
+    # 188 bytes is 252 of base64; a wire message carries 255.
+    with open(source_filename, 'rb') as f:
+        while True:
+            chunk = f.read(188)
+            if not chunk:
+                break
+            message = ubinascii.b2a_base64(chunk)[:-1].decode('ascii')
+            if amy.override_send is not None:
+                amy.override_send(message)
+            else:
+                # Only a message marked as from the link is taken as a chunk.
+                amy._send_wire_from_sysex(message)
+amy.transfer_file = transfer_file
+
 if board() != 'AMYBOARD' and board() != "AMYBOARD_WEB" and board() != "AMYBOARD_VCV":
     from tulip_graphics import *
     from ui import *
