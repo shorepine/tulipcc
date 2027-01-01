@@ -92,7 +92,7 @@ an end-of-message marker that several commands accept/strip.
 | `zB1Z` | **Reboot normally** — run `sketch.py` on next boot. |
 | `zB2Z` | **Reboot to ROM download / flash mode.** |
 | `zIZ` | **Ping** — board replies `OK` (below). |
-| `z<preset>,<len>,<sr>,<note>,<loopstart>,<loopend>Z` | **Load a PCM sample** into a memory preset, followed by raw sample data chunks. `<len>`=0 unloads the preset. (Advanced; see `amy.load_sample`.) |
+| `z<preset>,0Z` | **Unload** a memory PCM preset. (Samples are no longer sent over the wire; `amy.load_sample()` on the board loads a WAV straight into memory.) |
 | `zF<preset>,<path>,<note>Z` | **Load a PCM preset from a WAV file** already on the board's filesystem. |
 | `zS<preset>,<bus>,<frames>,<note>,<loopstart>,<loopend>Z` / `zOZ` | **Sample audio from a bus** into a preset / **stop** sampling. |
 

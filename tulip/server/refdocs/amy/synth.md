@@ -569,7 +569,7 @@ mode drops the `preset` instead, and says so. Load the sample with
 
 ### Sampler (aka Memory PCM)
 
-You can also load your own samples into AMY memory at runtime by sending PCM data over the wire protocol. Use `load_sample` in `amy.py` as an example:
+You can also load your own samples into AMY memory at runtime, with `amy.load_sample`:
 
 ```python
 amy.load_sample("G1.wav", preset=3)
@@ -584,7 +584,7 @@ If the WAV file has sampler metadata like loop points or base MIDI note, we use 
 amy.unload_sample(3) # unloads the RAM for preset 3
 ```
 
-Under the hood, if AMY receives a `load_sample` message (with preset number and nonzero length), it will then pause all other message parsing until it has received `length` amount of base64 encoded bytes over the wire protocol. Each individual message must be base64 encoded. Since AMY's maximum message length is 255 bytes, there is logic in `load_sample` in `amy.py`  to split the sample data into 188 byte chunks, which generates 252 bytes of base64 text. Please see `amy.load_sample` if you wish to load samples on other platforms.
+Under the hood `load_sample` calls two C functions: `amy_pcm_alloc(preset, frames, samplerate, channels, midinote, loopstart, loopend)` makes a silent preset, and `amy_pcm_write(data, n_bytes, preset, offset_frames)` copies 16-bit PCM into it, a buffer at a time. They are bound for CPython, MicroPython and the web build (`amy.pcm_alloc`, `amy.pcm_write`), and you can call them from your own C. Sample data does not travel over the wire protocol, so `load_sample` loads the AMY that your Python is linked to; to get a sample onto an AMY at the far end of a MIDI or serial link, put a WAV file on that device and use `disk_sample`.
 
 ### WAV file playback
 

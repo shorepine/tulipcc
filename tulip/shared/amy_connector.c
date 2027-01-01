@@ -6,6 +6,10 @@
 // like alles / wifi stuff?
 
 
+#include "tsequencer.h"
+#ifndef AMY_IS_EXTERNAL
+#include "amyboard_link.h"
+#endif
 #include "polyfills.h"
 #include "py/mphal.h"
 #include "py/runtime.h"
@@ -546,6 +550,45 @@ static void mount_gamma9001_drums(void) {
 
 #endif  // hooks: AMYBOARD || TULIP || AMYBOARD_VCV
 
+#ifndef AMY_IS_EXTERNAL
+// AMY hands the sequencer and the editor's control link to its host through
+// hooks.  Both want the wire-message and z-command hooks, so they are chained
+// here: a file transfer's chunks first (while one is arriving, every sysex
+// message is a chunk), then the sequencer's 'H'.
+static bool tulip_message_hook(char *message, bool from_sysex) {
+    return amyboard_link_message_hook(message, from_sysex)
+        || tseq_message_hook(message, from_sysex);
+}
+
+static uint16_t tulip_wire_command_hook(char *arg) {
+    uint16_t used = tseq_wire_command_hook(arg);
+    if (!used) used = amyboard_link_wire_command_hook(arg);
+#ifndef __EMSCRIPTEN__
+    // disk_sample: the WAV is read on the MicroPython thread (modtulip.c).
+    extern uint16_t tulip_disk_sample_wire_hook(char *arg);
+    if (!used) used = tulip_disk_sample_wire_hook(arg);
+#endif
+    return used;
+}
+
+void tulip_install_amy_hooks(amy_config_t *config) {
+    tsequencer_install(config);
+    amyboard_link_platform_t link = {
+#if defined(AMYBOARD) || defined(TULIP) || defined(AMYBOARD_VCV)
+        .exec = mp_exec_hook,
+        .reboot = mp_reboot_hook,
+        .transfer_done = mp_file_transfer_done_hook,
+#endif
+        .sequencer_stop = tseq_stop,
+        .sequencer_start = tseq_start,
+    };
+    amyboard_link_init(&link);
+    config->amy_external_message_hook = tulip_message_hook;
+    config->amy_external_wire_command_hook = tulip_wire_command_hook;
+    config->amy_external_sysex_hook = amyboard_link_sysex_hook;
+}
+#endif
+
 #if (defined AMYBOARD) || (defined TULIP)
 
 void run_amy(uint8_t midi_out_pin) {
@@ -561,12 +604,8 @@ void run_amy(uint8_t midi_out_pin) {
     amy_config.amy_external_fclose_hook = mp_fclose_hook;
     amy_config.amy_external_fread_hook = mp_fread_hook;
     amy_config.amy_external_fwrite_hook = mp_fwrite_hook;
-    amy_config.amy_external_file_transfer_done_hook = mp_file_transfer_done_hook;
-    amy_config.amy_external_exec_hook = mp_exec_hook;
-    amy_config.amy_external_reboot_hook = mp_reboot_hook;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
-    extern void tulip_amy_sequencer_hook(uint32_t tick_count);
-    amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
+    tulip_install_amy_hooks(&amy_config);   // the sequencer and the editor link are ours
 #ifdef TULIP_USER_C_DSP
     extern void tulip_bus_postprocess_hook(uint16_t bus, SAMPLE *buf, uint16_t len);
     amy_config.amy_external_bus_postprocess_hook = tulip_bus_postprocess_hook;
@@ -632,8 +671,7 @@ void run_amy(uint8_t capture_device_id, uint8_t playback_device_id) {
     amy_config_t amy_config = amy_default_config();
     amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
-    extern void tulip_amy_sequencer_hook(uint32_t tick_count);
-    amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
+    tulip_install_amy_hooks(&amy_config);   // the sequencer and the editor link are ours
 #ifdef TULIP_USER_C_DSP
     extern void tulip_bus_postprocess_hook(uint16_t bus, SAMPLE *buf, uint16_t len);
     amy_config.amy_external_bus_postprocess_hook = tulip_bus_postprocess_hook;
@@ -668,8 +706,7 @@ void run_amy(void) {
     amy_config.amy_external_midi_input_port_hook = tulip_midi_input_port_hook;
     amy_config.amy_external_render_hook = external_cv_render;
     amy_config.amy_external_overload_hook = tulip_amy_overload_hook;
-    extern void tulip_amy_sequencer_hook(uint32_t tick_count);
-    amy_config.amy_external_sequencer_hook = tulip_amy_sequencer_hook;
+    tulip_install_amy_hooks(&amy_config);   // the sequencer and the editor link are ours
     extern float cv_input_hook(uint16_t channel);
     amy_config.amy_external_coef_hook = cv_input_hook;
     amy_config.features.default_synths = 0; // amyboard.start_amy does this
@@ -689,9 +726,6 @@ void run_amy(void) {
     amy_config.amy_external_fclose_hook = mp_fclose_hook;
     amy_config.amy_external_fread_hook = mp_fread_hook;
     amy_config.amy_external_fwrite_hook = mp_fwrite_hook;
-    amy_config.amy_external_file_transfer_done_hook = mp_file_transfer_done_hook;
-    amy_config.amy_external_exec_hook = mp_exec_hook;
-    amy_config.amy_external_reboot_hook = mp_reboot_hook;
 #ifdef GAMMA9001
     // drums_bin.c is linked straight into the plugin (see Makefile.mp).
     {

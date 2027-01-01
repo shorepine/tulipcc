@@ -17,6 +17,9 @@
 #endif
 #include "amy_connector.h"
 #include "tsequencer.h"
+#ifndef AMY_IS_EXTERNAL
+#include "amyboard_link.h"
+#endif
 #if !defined(AMYBOARD) && !defined(AMYBOARD_WEB) && !defined(AMYBOARD_VCV)
 #include "ui.h"
 #include "keyscan.h"
@@ -161,8 +164,7 @@ STATIC mp_obj_t tulip_amy_pcm_buffer(size_t n_args, const mp_obj_t *args) {
 STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_amy_pcm_buffer_obj, 1, 1, tulip_amy_pcm_buffer);
 
 STATIC mp_obj_t tulip_sequencer_start(void) {
-    extern void sequencer_midi_start(void);
-    sequencer_midi_start();
+    tseq_start();
     return mp_const_none;
 }
 STATIC MP_DEFINE_CONST_FUN_OBJ_0(tulip_sequencer_start_obj, tulip_sequencer_start);
@@ -260,7 +262,7 @@ STATIC mp_obj_t tulip_seq_ticks(size_t n_args, const mp_obj_t *args) {
 #ifdef AMY_IS_EXTERNAL
     return mp_obj_new_int(sequencer_tick_count);
 #else
-    return mp_obj_new_int(amy_global.sequencer_tick_count);
+    return mp_obj_new_int(tseq_ticks());
 #endif
 }
 
@@ -406,43 +408,75 @@ STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_midi_local_obj, 1, 1, tulip_mid
 // tulip.amy_send is generated (amy_capi_mp_send_wire in amy_c_api_mp.inc).
 
 STATIC mp_obj_t tulip_amy_send_sysex(size_t n_args, const mp_obj_t *args) {
-#if SYSEX_COPY_SLOTS > 0
-    // Read from the next slot in the sysex ring buffer. parse_sysex() writes
-    // to sequential slots so that a fast-arriving next sysex doesn't overwrite
-    // an unprocessed message (which happens when loop() is CPU-heavy and the
-    // mp_sched callback is delayed).
-    char *slot = sysex_message_copies[sysex_copy_read_idx];
-    sysex_copy_read_idx = (sysex_copy_read_idx + 1) % SYSEX_COPY_SLOTS;
-#else
-    // No sysex copy ring on this platform: amy (parse_sysex) gates the ring to
-    // TULIP/AMYBOARD and dispatches sysex synchronously otherwise, so this
-    // scheduled callback is never armed here. Guard avoids a `% 0` (desktop build).
-    char *slot = NULL;
-#endif
+    // The next message in the link's ring (amyboard_link.c). Its sysex hook
+    // writes to sequential slots so that a fast-arriving next sysex doesn't
+    // overwrite an unprocessed message (which happens when loop() is
+    // CPU-heavy and this callback is delayed). NULL where there is no ring:
+    // off the boards sysex is played synchronously and this is never armed.
+    char *slot = amyboard_link_next_sysex();
     if (slot) {
-        // Use _from_sysex variant so that during a file transfer,
-        // this data is routed to parse_transfer_message. Internal
-        // amy.send() calls (from sketch loop) use amy_add_message
-        // directly and bypass the transfer routing.
+        // Use the _from_sysex variant so that during a file transfer the
+        // link's message hook takes this as a chunk (amyboard_link.c).
+        // Internal amy.send() calls (from a sketch's loop) use
+        // amy_add_message directly and are never taken for one.
         amy_send_wire_from_sysex(slot);
     }
     // ACK the message AFTER processing. The sender (web) waits for this
     // ACK before sending the next message, ensuring only one message is
     // in flight at a time and the ring buffer can't overflow.
-    {
-        extern void midi_out(uint8_t *bytes, uint16_t len);
-        uint8_t ack[] = { 0xF0, 0x00, 0x03, 0x45, 'A', 'K', 0xF7 };
-        midi_out(ack, sizeof(ack));
-    }
+    amyboard_link_ack();
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_amy_send_sysex_obj, 0, 1, tulip_amy_send_sysex);
 
+// disk_sample (zF): AMY would read the WAV on whichever thread parsed the
+// message, but here the file system is MicroPython's.  So the z-command hook
+// (amy_connector.c) takes zF, queues the request, and schedules this to do
+// the load on the MicroPython thread.
+#define DISK_SAMPLE_QUEUE 8
+static struct {
+    uint16_t preset;
+    uint8_t midinote;
+    char filename[MAX_FILENAME_LEN];
+} disk_sample_queue[DISK_SAMPLE_QUEUE];
+static volatile uint8_t disk_sample_write = 0;
+static volatile uint8_t disk_sample_read = 0;
+
 STATIC mp_obj_t tulip_pcm_load_file(size_t n_args, const mp_obj_t *args) {
-    int result = pcm_load_file();
+    int result = 0;
+    while (disk_sample_read != disk_sample_write) {
+        uint8_t i = disk_sample_read;
+        result = pcm_load_file(disk_sample_queue[i].preset, disk_sample_queue[i].filename,
+                               disk_sample_queue[i].midinote);
+        disk_sample_read = (i + 1) % DISK_SAMPLE_QUEUE;
+    }
     return mp_obj_new_int(result);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(tulip_pcm_load_file_obj, 0, 1, tulip_pcm_load_file);
+
+// AMY's z-command hook for zF<preset>,<filename>,<midinote>.  arg starts at
+// the 'F'.  Returns the characters used, 0 if it is not a zF.
+uint16_t tulip_disk_sample_wire_hook(char *arg) {
+    if (arg[0] != 'F') return 0;
+    extern uint16_t parse_list_file_params(char *message, uint32_t *preset, char *filename,
+                                           size_t filename_len, uint32_t *midinote);
+    uint32_t preset = 0, midinote = 0;
+    char filename[MAX_FILENAME_LEN];
+    uint16_t len = parse_list_file_params(arg + 1, &preset, filename, sizeof(filename), &midinote);
+    uint8_t next = (disk_sample_write + 1) % DISK_SAMPLE_QUEUE;
+    if (filename[0] != '\0' && next != disk_sample_read) {
+        uint8_t i = disk_sample_write;
+        disk_sample_queue[i].preset = (uint16_t)preset;
+        disk_sample_queue[i].midinote = (uint8_t)midinote;
+        strncpy(disk_sample_queue[i].filename, filename, MAX_FILENAME_LEN - 1);
+        disk_sample_queue[i].filename[MAX_FILENAME_LEN - 1] = '\0';
+        disk_sample_write = next;
+        mp_sched_schedule(MP_OBJ_FROM_PTR(&tulip_pcm_load_file_obj), mp_const_none);
+    } else if (filename[0] != '\0') {
+        fprintf(stderr, "disk_sample: too many loads waiting, dropped %s\n", filename);
+    }
+    return (uint16_t)(len + 1);
+}
 #endif
 
 #ifdef TULIP_USER_C_DSP
