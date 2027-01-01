@@ -3,6 +3,27 @@
 Here we will post breaking APIs between releases of AMY and tips on porting.
 
 
+## File transfer, samples over the wire and AMYboard control have left AMY
+
+AMY does synthesis, effects, MIDI, CV and its sequencer. Things that only a particular host needs have moved out to that host (Tulip and AMYboard keep all of them, in their own firmware; the bytes on the wire to an AMYboard are the same):
+
+| Gone from AMY | What to use |
+| --- | --- |
+| Samples over the wire: `z<preset>,<frames>,...` followed by base64 chunks | `amy.load_sample()` and `amy.load_sample_bytes()` still work where Python is linked to AMY. From C, `amy_pcm_alloc()` and `amy_pcm_write()`. For an AMY at the far end of a link, `disk_sample` |
+| File transfer: `amy.transfer_file()` (`zT`), `amy_external_file_transfer_done_hook` | A host's own, taken in `amy_external_wire_command_hook` and `amy_external_message_hook` |
+| Device control: `zD` (dump over sysex), `zP` (exec), `zB` (reboot), `zI` (ping), `amy_external_exec_hook`, `amy_external_reboot_hook` | A host's own, taken in `amy_external_sysex_hook` |
+
+If you embed AMY in C:
+
+- Removed from `amy_config_t`: `amy_external_file_transfer_done_hook`, `amy_external_exec_hook`, `amy_external_reboot_hook`.
+- `pcm_load_file()` takes its arguments directly: `pcm_load_file(preset, filename, midinote)`, and `zF` (`disk_sample`) reads the file on the thread that parses the message. A host whose file system belongs to another thread takes `zF` in its wire command hook.
+- A sysex carrying a wire message is played on the thread that reads MIDI, unless you take it in `amy_external_sysex_hook`.
+- `z<preset>,0` still unloads a sample; the Python keyword for it is `unload_sample` (it was `load_sample`).
+- New hooks let a host add what was removed, or take over the sequencer: `amy_external_message_hook`, `amy_external_wire_command_hook`, `amy_external_block_start_hook`, `amy_external_sysex_hook`, `amy_external_midi_realtime_hook`, `amy_external_reset_hook`. See [api.md](api.md).
+- From Python, a host teaches `amy.send()` its own wire codes with `amy.add_wire_codes([('transfer_file', 'zTL')])`.
+
+The sequencer (`ticks=`, `tempo`, `sequencer_run`, `external_midi_sync`) is unchanged.
+
 ## 1.0.X -> 1.1.X
 
 This is a big change that moves a lot of stuff you used to have to do yourself into AMY itself -- voice and synth handling, note stealing, MIDI, I2S, sequencer.
