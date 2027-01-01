@@ -420,6 +420,12 @@ static void process_tick(void) {
 
 static uint64_t now_us(void) { return amy_sysclock64() * 1000ULL; }
 
+// The block-start hook's sample time on the same clock: whole ms, as
+// amy_sysclock64() counts them, in us.
+static uint64_t samples_to_us(uint64_t samples) {
+    return samples * 1000ULL / AMY_SAMPLE_RATE * 1000ULL;
+}
+
 void tseq_start(void) {
     // MIDI "Start" restarts the count when following an external clock; on
     // the internal clock the count carries on.
@@ -457,7 +463,7 @@ void tseq_midi_sync(uint8_t mode) {
 // AMY's block-start hook: once per block on the render thread.  Ticks are
 // decided against AMY's sample clock, so the sequencer advances on AMY time
 // in any rendering context.
-static void tseq_block_start(void) {
+static void tseq_block_start(uint64_t sample_time) {
     if (sequences == NULL) return;
     if (!amy_sequencer_parked) {
         // AMY still has a sequencer of its own.  Nothing schedules on it any
@@ -466,7 +472,7 @@ static void tseq_block_start(void) {
         sequencer_midi_stop();
         amy_sequencer_parked = true;
     }
-    uint64_t now = now_us();
+    uint64_t now = samples_to_us(sample_time);
     if (now < last_now_us) {
         // AMY's clock went back: RESET_TIMEBASE.  The count restarts with it.
         tick_count = 0;
