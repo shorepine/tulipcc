@@ -474,8 +474,7 @@ def run_wifi_screenshot(repl, ssid, pw, username, wifi_timeout=25):
     print("[wifi] joining network, rendering rgb332, uploading screenshot")
     repl.interrupt()
     repl.send("import world, tulip", 0.5)
-    repl.send("_ip = tulip.wifi(%r, %r, %d)" % (ssid, pw, wifi_timeout), 0.0)  # echo scrubbed
-    repl.wait_for_prompt(boot_s=0.0, timeout=wifi_timeout + 8)  # wifi() blocks up to wifi_timeout
+    wait_for_wifi(repl, ssid, pw, wifi_timeout)
     connected = False
     for _ in range(6):
         repl.send("print('WIFICONN', tulip.ip() is not None)", 0.8)
@@ -497,6 +496,24 @@ def run_wifi_screenshot(repl, ssid, pw, username, wifi_timeout=25):
     wait_for_upload(repl, "tulip.screenshot()")  # encodes PNG + POSTs to /api/tulipworld/upload
     repl.send("tulip.tfb_start()", 0.3)   # restore the REPL console
     return True
+
+
+def wait_for_wifi(repl, ssid, pw, wifi_timeout):
+    """Run tulip.wifi() and wait for it to RETURN (connected or not). It blocks the
+    REPL for up to `wifi_timeout`. wait_for_prompt() can't be used for this: the
+    `>>>` from before the call is still in its tail, so it returns at once. The
+    marker is split in the command so the echo can't match it."""
+    start_len = len(repl.text())
+    t0 = time.monotonic()
+    repl.send("_ip = tulip.wifi(%r, %r, %d); print('WIFI' + 'DONE')"
+              % (ssid, pw, wifi_timeout), 0.0)  # echo scrubbed
+    while time.monotonic() - t0 < wifi_timeout + 8:
+        out = repl.text()[start_len:]
+        if "WIFIDONE" in out or "Traceback" in out:
+            print(f"[wifi] tulip.wifi() returned after {time.monotonic() - t0:.1f}s")
+            return
+        time.sleep(0.2)
+    print(f"[wifi] tulip.wifi() still blocking after {wifi_timeout + 8}s")
 
 
 def wait_for_upload(repl, line, timeout=45.0):
