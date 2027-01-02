@@ -1150,6 +1150,9 @@ function init_knobs(knobConfigs, gridId, onChange) {
     const sectionUnits = section.units || section.items.length;
     const rowUnits = isMainGrid ? Math.min(14, sectionUnits) : sectionUnits;
     sectionWrap.style.setProperty("--knob-units", String(rowUnits));
+    if (isMainGrid && !isGlobalGrid && sectionUnits >= 6) {
+      sectionWrap.classList.add("knob-section-dense");  // tighter gutters
+    }
     const styleConfig = sectionStyles[section.name];
     if (styleConfig && styleConfig.bg_color) {
       sectionWrap.style.background = styleConfig.bg_color;
@@ -1162,7 +1165,7 @@ function init_knobs(knobConfigs, gridId, onChange) {
     if (showHeader) {
       const header = document.createElement("div");
       header.className = "knob-section-header";
-      header.textContent = section.name || "";
+      header.textContent = (styleConfig && styleConfig.title) || section.name || "";
       if (styleConfig) {
         if (styleConfig.header_bg_color) {
           header.style.background = styleConfig.header_bg_color;

@@ -14,7 +14,7 @@ window.addEventListener("DOMContentLoaded", function() {
     { name: "VCF ENV", bg_color: "rgba(150, 190, 240, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
     { name: "ADSR", bg_color: "rgba(150, 220, 240, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
     { name: "EQ", bg_color: "rgba(150, 190, 240, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
-    { name: "Chorus", bg_color: "rgba(180, 225, 225, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
+    { name: "Chorus", title: "Chorus / Flanger", bg_color: "rgba(180, 225, 225, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
     { name: "Reverb", bg_color: "rgba(160, 200, 200, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
     { name: "Echo", bg_color: "rgba(176, 208, 232, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
     { name: "Distortion", bg_color: "rgba(232, 184, 160, 0.75)", header_bg_color: "#000", header_fg_color: "#fff" },
@@ -56,6 +56,44 @@ window.addEventListener("DOMContentLoaded", function() {
   window.dist_type_index_for_stages = distTypeIndexForStages;
   const WAVE_OPTIONS = ["SINE", "PULSE", "SAW_UP", "SAW_DOWN", "TRIANGLE", "NOISE", "PCM", "WAVETABLE", "ALGO"];
   const WAVE_OPTION_VALUES = [AMY.SINE, 1, 3, 2, 4, 5, 7, 19, 8];
+
+  // VCF "type" and phaser "notches" selectors, shared by the Juno surface
+  // (below) and the DX7 surface (editor_dx7.js); both put the filter on osc 0.
+  // option_values are AMY's FILTER_* numbers. The phaser sweeps with the same
+  // freq/env/LFO knobs as the other types, and resonance is its regeneration.
+  // The device truncates a CC-mapped value to an int, so the CC range is offset
+  // by half a step to land on the same option move_knob() rounds to.
+  window.vcf_selector_knobs = function() {
+    return [
+      {
+        section: "VCF",
+        cc: "",
+        knob_type: "selection",
+        display_name: "type",
+        change_code: "i%iv" + CTL_OSC + "G%v",
+        options: ["none", "LPF", "BPF", "HPF", "LPF24", "notch", "phaser"],
+        option_values: [AMY.FILTER_NONE, AMY.FILTER_LPF, AMY.FILTER_BPF, AMY.FILTER_HPF,
+                        AMY.FILTER_LPF24, AMY.FILTER_NOTCH, AMY.FILTER_PHASER],
+        cc_min_value: 0.5,
+        cc_max_value: 6.5,
+        default_value: AMY.FILTER_LPF24,
+        amy_default: AMY.FILTER_LPF24,  // what K257 sets; a bare osc has no filter
+      },
+      {
+        section: "VCF",
+        cc: "",
+        knob_type: "selection",
+        display_name: "notches",        // only heard when type is phaser
+        change_code: "i%iv" + CTL_OSC + "GN%v",
+        options: ["1", "2", "3", "4"],  // 1..PHASER_MAX_NOTCHES
+        option_values: [1, 2, 3, 4],
+        cc_min_value: 1.5,
+        cc_max_value: 4.5,
+        default_value: 3,
+        amy_default: 3,
+      },
+    ];
+  };
 
   // amy_default: the value AMY's reset_osc() sets for this parameter.
   // Used to initialize knob state before applying patch changes, since
@@ -170,6 +208,7 @@ window.addEventListener("DOMContentLoaded", function() {
       min_value: -10,
       max_value: 10,
     },
+    ...window.vcf_selector_knobs(),
 
     {
       // Per-bus master volume (final mixdown gain for this bus). Shown by the
@@ -343,6 +382,28 @@ window.addEventListener("DOMContentLoaded", function() {
       max_value: 1,
       default_value: 0.5,
       amy_default: 0.5,       // chorus default depth
+    },
+    {
+      // Sweep length in samples. Turned down to around 100-300 with some
+      // feedback, the chorus becomes a flanger.
+      section: "Chorus",
+      cc: "",
+      display_name: "delay",
+      change_code: "i%ik,%v",
+      min_value: 16,
+      max_value: 512,         // DELAY_LINE_LEN
+      default_value: 512,
+      amy_default: 512,       // CHORUS_DEFAULT_MAX_DELAY
+    },
+    {
+      section: "Chorus",
+      cc: "",
+      display_name: "feedback",
+      change_code: "i%ik,,,,%v",
+      min_value: -0.9,        // +/-CHORUS_MAX_FEEDBACK; negative inverts the tap
+      max_value: 0.9,
+      default_value: 0,
+      amy_default: 0,
     },
     {
       section: "LFO",
@@ -945,6 +1006,8 @@ function set_knobs_from_events(events, synth, opts) {
     let filterLfo = 0;          // filter_logfreq_coefs[MOD] = 0
     let filterKbd = 0;          // filter_logfreq_coefs[NOTE] = 0
     let resonanceValue = 0.7;   // resonance = 0.7
+    let filterType = AMY.FILTER_NONE;
+    let phaserNotches = 3;
     let adsr = [0, 0, 1, 0];   // no breakpoints → EG0 = constant 1.0 (sustain=1)
     let f_adsr = [0, 0, 0, 0]; // no breakpoints → no filter envelope (sustain=0)
     let lfoFreq = 4;            // LFO display default (logfreq_coefs[CONST]=0)
@@ -977,7 +1040,8 @@ function set_knobs_from_events(events, synth, opts) {
       fx.push({
         dirty: false,
         eq: [knobDefault("EQ","low"), knobDefault("EQ","mid"), knobDefault("EQ","high")],
-        chorus: [knobDefault("Chorus","level"), knobDefault("Chorus","freq"), knobDefault("Chorus","depth")],
+        chorus: [knobDefault("Chorus","level"), knobDefault("Chorus","freq"), knobDefault("Chorus","depth"),
+                 knobDefault("Chorus","delay"), knobDefault("Chorus","feedback")],
         reverb: [knobDefault("Reverb","level"), knobDefault("Reverb","live"), knobDefault("Reverb","damp")],
         echo: [knobDefault("Echo","level"), knobDefault("Echo","delay"), knobDefault("Echo","feedback")],
         // Distortion stage toggles accumulate separately (each G sub-command
@@ -1032,6 +1096,8 @@ function set_knobs_from_events(events, synth, opts) {
         if (Number.isFinite(event.chorus[0])) { fx[fxBus].chorus[0] = event.chorus[0]; }  // level
         if (Number.isFinite(event.chorus[2])) { fx[fxBus].chorus[1] = event.chorus[2]; }  // lfo_freq
         if (Number.isFinite(event.chorus[3])) { fx[fxBus].chorus[2] = event.chorus[3]; }  // depth
+        if (Number.isFinite(event.chorus[1])) { fx[fxBus].chorus[3] = event.chorus[1]; }  // max_delay
+        if (Number.isFinite(event.chorus[4])) { fx[fxBus].chorus[4] = event.chorus[4]; }  // feedback
       }
       if (event.reverb) {
         if (Number.isFinite(event.reverb[0])) { fx[fxBus].reverb[0] = event.reverb[0]; }
@@ -1096,6 +1162,12 @@ function set_knobs_from_events(events, synth, opts) {
         }
         if (Number.isFinite(event.resonance)) {
           resonanceValue = event.resonance;
+        }
+        if (Number.isFinite(event.filter_type)) {
+          filterType = event.filter_type;
+        }
+        if (Number.isFinite(event.phaser_notches)) {
+          phaserNotches = event.phaser_notches;
         }
         if (event.eg1_times) {
           if (bpTimeIsSet(event.eg1_times[0])) { f_adsr[0] = event.eg1_times[0]; }   // A time
@@ -1165,6 +1237,8 @@ function set_knobs_from_events(events, synth, opts) {
     set_amy_knob_value(knobs, "VCF", "resonance", resonanceValue);
     set_amy_knob_value(knobs, "VCF", "kbd", filterKbd);
     set_amy_knob_value(knobs, "VCF", "env", filterEnv);
+    set_amy_knob_value(knobs, "VCF", "type", filterType);
+    set_amy_knob_value(knobs, "VCF", "notches", phaserNotches);
     set_amy_knob_value(knobs, "VCF ENV", "attack", f_adsr[0]);
     set_amy_knob_value(knobs, "VCF ENV", "decay", f_adsr[1]);
     set_amy_knob_value(knobs, "VCF ENV", "sustain", f_adsr[2]);
@@ -1197,6 +1271,8 @@ function set_knobs_from_events(events, synth, opts) {
       set_bus_knob_value(b, "Chorus", "level", fx[b].chorus[0]);
       set_bus_knob_value(b, "Chorus", "freq", fx[b].chorus[1]);
       set_bus_knob_value(b, "Chorus", "depth", fx[b].chorus[2]);
+      set_bus_knob_value(b, "Chorus", "delay", fx[b].chorus[3]);
+      set_bus_knob_value(b, "Chorus", "feedback", fx[b].chorus[4]);
 
       set_bus_knob_value(b, "Reverb", "level", fx[b].reverb[0]);
       set_bus_knob_value(b, "Reverb", "live", fx[b].reverb[1]);

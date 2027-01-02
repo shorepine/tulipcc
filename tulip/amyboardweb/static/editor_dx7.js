@@ -72,7 +72,8 @@
 
   function empty_osc() {
     return { amp: {}, freq: {}, ff: {}, eg0t: {}, eg0v: {}, eg1t: {}, eg1v: {},
-             ratio: null, wave: null, algorithm: null, feedback: null, resonance: null };
+             ratio: null, wave: null, algorithm: null, feedback: null, resonance: null,
+             filter_type: null, phaser_notches: null };
   }
 
   function merge_list(dst, src) {
@@ -92,6 +93,8 @@
       if (Number.isFinite(ev.algorithm)) o.algorithm = ev.algorithm;
       if (Number.isFinite(ev.feedback)) o.feedback = ev.feedback;
       if (Number.isFinite(ev.resonance)) o.resonance = ev.resonance;
+      if (Number.isFinite(ev.filter_type)) o.filter_type = ev.filter_type;
+      if (Number.isFinite(ev.phaser_notches)) o.phaser_notches = ev.phaser_notches;
       merge_list(o.amp, ev.amp);
       merge_list(o.freq, ev.freq);
       merge_list(o.ff, ev.filter_freq);
@@ -253,6 +256,9 @@
       change_code: "i%iv" + MAIN_OSC + "F,,,,%v",
       min_value: -10, max_value: 10, default_value: 4,
     });
+    window.vcf_selector_knobs().forEach(function(k) {
+      knobs.push(Object.assign(k, { dx7: true }));
+    });
     knobs.push({
       dx7: true, section: "VCF ENV", display_name: "attack", cc: "",
       change_code: "i%iv" + MAIN_OSC + "B%v,1,,,,0",
@@ -362,6 +368,8 @@
       else if (sec === "VCF" && name === "resonance") k.default_value = val(main.resonance, 0.7);
       else if (sec === "VCF" && name === "kbd") k.default_value = val(main.ff[1], 1);
       else if (sec === "VCF" && name === "env") k.default_value = val(main.ff[4], 4);
+      else if (sec === "VCF" && name === "type") k.default_value = val(main.filter_type, AMY.FILTER_LPF24);
+      else if (sec === "VCF" && name === "notches") k.default_value = val(main.phaser_notches, 3);
       // VCF ENV bp1 shape is A,1,D,S,R,0 (see the Juno knobs): times 0/1/2,
       // sustain = values[1].
       else if (sec === "VCF ENV" && name === "attack") k.default_value = val(main.eg1t[0], 0);

@@ -131,6 +131,8 @@ The patch knob panel contains six sections organized into two columns. The left 
 | **resonance** | Filter resonance (Q factor, 0–1). Higher values create a sharper peak at the cutoff. Extreme values can cause clipping. |
 | **kbd** | Keyboard tracking amount (0–1). At 1.0, the filter cutoff tracks your MIDI note so higher notes are brighter. |
 | **env** | How much the VCF ENV (see below) modulates the filter cutoff. Higher values give more filter sweep per note. Negative values make filter sweep downwards on attack. |
+| **type** | Filter type: none, LPF, BPF, HPF, LPF24 (the default), notch or phaser. For a phaser sweep, pick phaser and turn up the LFO's **filt** knob; **resonance** then sets the phaser's feedback. |
+| **notches** | Number of notches in the phaser (1–4). Has no effect on other filter types. |
 
 #### VCF ENV — Filter Envelope
 
@@ -163,13 +165,15 @@ The Effects panel (right side of the Patch tab) contains four global processors 
 | **mid** | Mid-frequency gain (800 Hz - 7 kHz). |
 | **high** | High-frequency (\> 7 kHz) shelf gain. Positive adds brightness; negative rolls off treble. |
 
-#### Chorus
+#### Chorus / Flanger
 
 | Knob | Description |
 |------|-------------|
 | **level** | Chorus wet/dry mix (0–1). 0 = dry, 1 = full chorus. |
 | **freq** | Chorus LFO rate. Higher values give a faster, more intense modulation. |
 | **depth** | Chorus depth — how wide the pitch modulation swings. More depth = thicker, swimmy sound. |
+| **delay** | Longest delay of the sweep, in samples (16–512). |
+| **feedback** | How much of the delayed signal feeds back (-0.9–0.9). For a flanger, turn **level** up, set **delay** to around 100–300 and turn **feedback** away from 0. Negative values give a different, inverted flanger tone. |
 
 #### Reverb
 
