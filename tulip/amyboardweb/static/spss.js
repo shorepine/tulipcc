@@ -1008,7 +1008,7 @@ function get_wire_commands_for_juno_patch(patch) {
     // Do the oscs use ADSR, or the juno "gate"?
     let oscGate = 0;
     let eq = [null, null, null];
-    let chorus = [0, 0.5, 0.5];
+    let chorus = [0, 0.5, 0.5, 512, 0];
     const BP_UNSET = 32767;
 
     function bpTimeIsSet(v) {
@@ -1027,6 +1027,8 @@ function get_wire_commands_for_juno_patch(patch) {
         if (Number.isFinite(event.chorus[0])) { chorus[0] = event.chorus[0]; }  // level
         if (Number.isFinite(event.chorus[2])) { chorus[1] = event.chorus[2]; }  // lfo_freq
         if (Number.isFinite(event.chorus[3])) { chorus[2] = event.chorus[3]; }  // depth
+        if (Number.isFinite(event.chorus[1])) { chorus[3] = event.chorus[1]; }  // max_delay
+        if (Number.isFinite(event.chorus[4])) { chorus[4] = event.chorus[4]; }  // feedback
       }
 
       // Remainder of block assumes osc is set.
@@ -1179,7 +1181,7 @@ function get_wire_commands_for_juno_patch(patch) {
     wire_commands.push(command + "Z");
     // Global FX commands
     command = "x" + s(eq[0]) + "," + s(eq[1]) + "," + s(eq[2])
-      + "k" + chorus[0] + ",," + chorus[1] + "," + chorus[2];
+      + "k" + chorus[0] + "," + chorus[3] + "," + chorus[1] + "," + chorus[2] + "," + chorus[4];
     wire_commands.push(command + "Z");
     return wire_commands;
   }
@@ -1794,8 +1796,9 @@ function build_knob_cc_value(knob, channel) {
   var log, min_val, max_val, offset;
   if (knob.knob_type === "selection") {
     log = 0;
-    min_val = 0;
-    max_val = Array.isArray(knob.options) ? knob.options.length : 0;
+    min_val = (knob.cc_min_value !== undefined) ? knob.cc_min_value : 0;
+    max_val = (knob.cc_max_value !== undefined) ? knob.cc_max_value
+      : Array.isArray(knob.options) ? knob.options.length : 0;
     offset = 0;
   } else {
     log = knob.knob_type === "log" ? 1 : 0;

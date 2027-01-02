@@ -40,7 +40,7 @@ v4a0.551,,0,0f220,1,,,,0,1m0Z
 v5a0,,0,0Z
 v0F300.23,0.661,,2.252,0,0R1.015Z
 v0a0.591,,1,1,0A518,1,83561,0.299,310,0Z
-x7,-3,-3k1,,0.5,0.5Z"
+x7,-3,-3k1,,0.5,0.5,0Z"
 ```
 Wire strings consist of one or two-letter commands followed by an argument (documented on the [API page](api.md)),
 often a single numerical value, or a comma-separated list.
@@ -65,7 +65,7 @@ amy.send(osc=4, amp={'const': 0.551, 'vel': 0, 'eg0': 0},
          freq={'const': 220, 'note': 1, 'mod0': 0, 'bend': 1}, portamento=0)
 amy.send(osc=5, amp={'const': 0, 'vel': 0, 'eg0': 0})
 amy.send(osc=0, amp={'const': 0.591, 'vel': 1, 'eg0': 1, 'eg1': 0}, bp0='518,1,83561,0.299,310,0')
-amy.send(eq='7,-3,-3', chorus='1,,0.5,0.5')
+amy.send(eq='7,-3,-3', chorus='1,,0.5,0.5,0')
 ```
 Now we can begin to understand how this patch works.  The patch consists of six oscs:
 

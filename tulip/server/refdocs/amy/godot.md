@@ -158,6 +158,7 @@ Send a message to AMY using named parameters. This mirrors AMY's Python API — 
 | `patch` | int | Preset patch number |
 | `filter_freq` | float | Filter cutoff frequency |
 | `filter_type` | int | Filter type (use `Amy.FILTER_LPF` etc.) |
+| `phaser_notches` | int | Notches of `Amy.FILTER_PHASER`, 1-4 |
 | `resonance` | float | Filter resonance / Q |
 | `feedback` | float | FM feedback amount |
 | `ratio` | float | FM frequency ratio |

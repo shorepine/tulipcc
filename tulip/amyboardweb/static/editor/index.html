@@ -269,6 +269,15 @@
         opacity: 0.35;
         pointer-events: none;
       }
+      /* Six or more knobs in a half-width section (VCF): narrow the gutters so
+         labels and values still fit. Kept ahead of the drum/DX7 grid rules,
+         which set their own, tighter spacing. */
+      .knob-section-dense .knob-section-grid {
+        --bs-gutter-x: 0.5rem;
+      }
+      .knob-section-dense .knob-value {
+        padding: 0.2rem;
+      }
 
       /* Drum kit view: one section per drum sound, 6 small knobs each, two
          sounds per row (the existing 50% knob-section-main rule). The grid
